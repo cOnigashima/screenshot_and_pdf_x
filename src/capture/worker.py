@@ -44,11 +44,15 @@ def run_capture(
         try:
             cap_thread = threading.Thread(target=capture_func, args=(rect, dest, stop_flag), daemon=True)
             cap_thread.start()
+            # cooperative wait with stop responsiveness
             while cap_thread.is_alive():
                 if stop_flag.wait(0.05):
                     log(project_dir, "info", "Stopped during capture", f"seq={idx}")
                     break
-            cap_thread.join(timeout=0)
+            # ensure worker finishes (bounded join)
+            cap_thread.join(timeout=0.5)
+            if cap_thread.is_alive():
+                log(project_dir, "warning", "Capture thread did not exit promptly", f"seq={idx}")
             if stop_flag.is_set():
                 break
             on_progress.put(("progress", idx))

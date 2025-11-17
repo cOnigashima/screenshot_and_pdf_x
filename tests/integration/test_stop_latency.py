@@ -10,8 +10,8 @@ def dummy_capture(rect, dest, stop_flag):
     import time
 
     dest.write_bytes(b"test")
-    # simulate slower capture with cooperative checks every 50ms
-    for _ in range(6):
+    # simulate slower capture with cooperative checks every 50ms (~0.5s total)
+    for _ in range(10):
         if stop_flag.is_set():
             return
         time.sleep(0.05)

@@ -184,10 +184,12 @@ class ControlPanel(ttk.Frame):
                 monitor = {"top": r[1], "left": r[0], "width": r[2], "height": r[3]}
                 with mss.mss() as sct:
                     shot = sct.grab(monitor)
-                    img = Image.frombytes("RGB", shot.size, shot.rgb)
-                    img.save(dest)
                     if stop_flag.is_set():
                         return
+                    img = Image.frombytes("RGB", shot.size, shot.rgb)
+                    if stop_flag.is_set():
+                        return
+                    img.save(dest)
 
             start_worker(
                 self.project_dir,
