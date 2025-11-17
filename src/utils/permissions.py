@@ -7,6 +7,7 @@ Windows/Linux typically do not require explicit consent for these actions.
 from __future__ import annotations
 
 import platform
+import subprocess
 from dataclasses import dataclass
 from typing import Optional
 
@@ -42,6 +43,23 @@ def request_screen_recording_prompt() -> None:
         import Quartz  # type: ignore
 
         Quartz.CGRequestScreenCaptureAccess()
+    except Exception:
+        pass
+
+
+def open_system_settings_privacy(kind: str) -> None:
+    """Best-effort: open macOS System Settings to the given privacy pane."""
+    if platform.system() != "Darwin":
+        return
+    uris = {
+        "screen": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+        "accessibility": "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+    }
+    uri = uris.get(kind)
+    if not uri:
+        return
+    try:
+        subprocess.run(["open", uri], check=False)
     except Exception:
         pass
 

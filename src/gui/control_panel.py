@@ -39,6 +39,9 @@ class ControlPanel(ttk.Frame):
         self.wait_var = tk.DoubleVar(value=2.0)
         self.page_mode = tk.StringVar(value="key")
         self.page_key = tk.StringVar(value="right")
+        self.focus_restore = tk.BooleanVar(value=False)
+        self.click_x = tk.IntVar(value=0)
+        self.click_y = tk.IntVar(value=0)
 
         self.build_ui()
 
@@ -54,18 +57,24 @@ class ControlPanel(ttk.Frame):
         ttk.OptionMenu(self, self.page_key, self.page_key.get(), *PAGE_KEY_OPTIONS).grid(row=2, column=2)
         ttk.Radiobutton(self, text="クリック右中央", variable=self.page_mode, value="click").grid(row=3, column=1, sticky="w")
 
+        ttk.Checkbutton(self, text="フォーカスを戻す(安全クリック)", variable=self.focus_restore).grid(row=4, column=0, columnspan=3, sticky="w")
+
+        ttk.Label(self, text="クリック座標指定(論理)").grid(row=5, column=0, sticky="w")
+        ttk.Entry(self, textvariable=self.click_x, width=7).grid(row=5, column=1)
+        ttk.Entry(self, textvariable=self.click_y, width=7).grid(row=5, column=2)
+
         self.status = ttk.Label(self, text="Status: idle")
-        self.status.grid(row=4, column=0, columnspan=3, sticky="w", pady=6)
+        self.status.grid(row=6, column=0, columnspan=3, sticky="w", pady=6)
 
         btn_run = ttk.Button(self, text="ドライラン", command=self.on_dry_run)
-        btn_run.grid(row=5, column=0, pady=4)
+        btn_run.grid(row=7, column=0, pady=4)
         btn_start = ttk.Button(self, text="自動キャプチャ開始", command=self.on_start)
-        btn_start.grid(row=5, column=1, pady=4)
+        btn_start.grid(row=7, column=1, pady=4)
         btn_stop = ttk.Button(self, text="緊急停止", command=self.on_stop)
-        btn_stop.grid(row=5, column=2, pady=4)
+        btn_stop.grid(row=7, column=2, pady=4)
 
         export_btn = ttk.Button(self, text="PDFとして保存", command=self.on_export)
-        export_btn.grid(row=6, column=0, columnspan=3, pady=6)
+        export_btn.grid(row=8, column=0, columnspan=3, pady=6)
 
     # stub: these handlers will be refined later
     def on_dry_run(self) -> None:
@@ -120,9 +129,14 @@ class ControlPanel(ttk.Frame):
 
         def page_action():
             if self.page_mode.get() == "click":
-                # default right-center of rect
-                x = rect[0] + rect[2] - int(rect[2] * 0.1)
-                y = rect[1] + rect[3] // 2
+                if self.focus_restore.get():
+                    click_point((rect[0] + rect[2] // 2, rect[1] + rect[3] // 2))
+                if self.click_x.get() or self.click_y.get():
+                    x = int(self.click_x.get() * scale.logical_to_physical)
+                    y = int(self.click_y.get() * scale.logical_to_physical)
+                else:
+                    x = rect[0] + rect[2] - int(rect[2] * 0.1)
+                    y = rect[1] + rect[3] // 2
                 click_point((x, y))
             else:
                 send_key(self.page_key.get())
@@ -159,7 +173,24 @@ class ControlPanel(ttk.Frame):
         self.status.configure(text="Stopped")
 
     def on_export(self) -> None:
-        messagebox.showinfo("PDF", "PDF export UI is not wired yet.")
+        path = filedialog.asksaveasfilename(defaultextension=".pdf", filetypes=[("PDF", "*.pdf")])
+        if not path:
+            return
+        pdf_path = Path(path)
+        images = sorted(self.project_dir.glob("page_*.png"))
+        if not images:
+            messagebox.showwarning("PDF", "PNGが見つかりません")
+            return
+        use_jpeg = messagebox.askyesno("PDF", "省サイズモード(JPEG変換)を使用しますか？")
+        quality = 90 if use_jpeg else None
+        try:
+            from storage.pdf_export import export_pdf
+
+            export_pdf(images, pdf_path, jpeg_quality=quality)
+            messagebox.showinfo("PDF", f"保存しました: {pdf_path}")
+            log_event(self.project_dir, "info", "PDF exported", str(pdf_path))
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("PDF", str(exc))
 
     def poll_queue(self) -> None:
         while not self.queue.empty():
