@@ -307,7 +307,11 @@ class ControlPanel(ttk.Frame):
                 content = f"Failed to read log: {exc}"
             filt = self.log_filter.get().strip().lower()
             if filt:
-                content = "\n".join(line for line in content.splitlines() if filt in line.lower())
+                filtered_lines = []
+                for line in content.splitlines():
+                    if filt in line.lower():
+                        filtered_lines.append(line)
+                content = "\n".join(filtered_lines)
             txt.configure(state="normal")
             txt.delete("1.0", tk.END)
             txt.insert("1.0", content)
@@ -315,6 +319,8 @@ class ControlPanel(ttk.Frame):
             txt.tag_config("ERROR", foreground="red")
             txt.tag_config("WARNING", foreground="orange")
             txt.tag_config("INFO", foreground="black")
+            if filt:
+                txt.tag_config("FILT", background="#fff6b3")
             for line_idx, line in enumerate(content.splitlines(), start=1):
                 tag = None
                 if "[ERROR]" in line:
@@ -325,6 +331,8 @@ class ControlPanel(ttk.Frame):
                     tag = "INFO"
                 if tag:
                     txt.tag_add(tag, f"{line_idx}.0", f"{line_idx}.end")
+                if filt and filt in line.lower():
+                    txt.tag_add("FILT", f"{line_idx}.0", f"{line_idx}.end")
             txt.configure(state="disabled")
 
         btn_frame = ttk.Frame(win)
@@ -339,7 +347,7 @@ class ControlPanel(ttk.Frame):
             if not self.log_auto_follow.get():
                 return
             load_log()
-            win.after(1000, auto_follow)
+            win.after(1500, auto_follow)
 
         auto_follow()
 

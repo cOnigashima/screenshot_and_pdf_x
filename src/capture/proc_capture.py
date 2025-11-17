@@ -1,5 +1,4 @@
-"""Top-level capture function for subprocess execution (pickle-safe)."""
-
+"""Subprocess-friendly capture function for mss/Pillow."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,7 +8,7 @@ from typing import Tuple
 Rect = Tuple[int, int, int, int]
 
 
-def capture_image(rect: Rect, dest: Path) -> None:
+def capture_rect(rect: Rect, dest: Path) -> None:
     import mss
     from PIL import Image
 
