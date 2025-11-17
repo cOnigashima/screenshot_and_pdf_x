@@ -69,4 +69,3 @@ def all_required_permissions() -> PermissionResult:
     if not access.granted:
         return access
     return PermissionResult(True, "All permissions granted")
-

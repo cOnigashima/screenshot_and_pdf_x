@@ -25,3 +25,6 @@ class StopFlag:
     def is_set(self) -> bool:
         return self._flag.is_set()
 
+    def wait(self, timeout: float) -> bool:
+        """Wait with timeout; return True if stop requested during wait."""
+        return self._flag.wait(timeout)

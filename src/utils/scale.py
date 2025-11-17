@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import platform
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Tuple, Optional
 
 
 @dataclass
@@ -52,15 +52,33 @@ def _windows_scale() -> float:
         return 1.0
 
 
-def detect_scale() -> ScaleInfo:
+def detect_scale(logical_screen_size: Optional[Tuple[int, int]] = None) -> ScaleInfo:
+    """Best-effort scale detection. If logical_screen_size is provided (from Tk),
+    compare with pyautogui.size() physical pixels to derive scale; otherwise
+    fall back to platform heuristics.
+    """
+
     scale = 1.0
-    sysname = platform.system()
-    if sysname == "Windows":
-        scale = _windows_scale()
-    elif sysname == "Darwin":
-        scale = _mac_scale()
-    else:
-        scale = 1.0
+    if logical_screen_size:
+        try:
+            import pyautogui  # type: ignore
+
+            phys = pyautogui.size()
+            lx, ly = logical_screen_size
+            if lx > 0 and ly > 0:
+                sx = phys[0] / lx
+                sy = phys[1] / ly
+                scale = (sx + sy) / 2
+        except Exception:
+            scale = 1.0
+    if scale == 1.0 or scale <= 0:
+        sysname = platform.system()
+        if sysname == "Windows":
+            scale = _windows_scale()
+        elif sysname == "Darwin":
+            scale = _mac_scale()
+        else:
+            scale = 1.0
     if scale <= 0:
         scale = 1.0
     return ScaleInfo(logical_to_physical=scale, physical_to_logical=1.0 / scale)
@@ -90,4 +108,3 @@ def physical_point_to_logical(point: Tuple[int, int], scale: ScaleInfo) -> Tuple
         int(round(x * scale.physical_to_logical)),
         int(round(y * scale.physical_to_logical)),
     )
-

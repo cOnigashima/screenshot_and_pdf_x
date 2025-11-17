@@ -12,6 +12,12 @@ from automation.page_turn import send_key, click_point
 from capture.worker import start_worker
 from capture.state import StopFlag
 from capture.dry_run import run_dry_run
+
+try:
+    from PIL import Image, ImageTk
+except Exception:  # noqa: BLE001
+    Image = None
+    ImageTk = None
 from capture.rect_store import RectStore
 from gui.guards import ensure_ready
 from utils.logging import log_event
@@ -69,11 +75,35 @@ class ControlPanel(ttk.Frame):
             rect = self.rect_store.get_physical()
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Range", str(exc)); return
-        ok = run_dry_run(self.project_dir, rect)
-        msg = "Dry-run OK" if ok else "Dry-run failed"
+        ok, path, is_black = run_dry_run(self.project_dir, rect)
+        if not ok:
+            self.status.configure(text="Dry-run failed")
+            return
+        msg = "Dry-run OK" + (" (black?)" if is_black else "")
         self.status.configure(text=msg)
 
+        if Image and ImageTk:
+            try:
+                win = tk.Toplevel(self)
+                win.title("Dry-run Preview")
+                img = Image.open(path)
+                preview = ImageTk.PhotoImage(img)
+                label = ttk.Label(win, image=preview)
+                label.image = preview  # keep ref
+                label.pack()
+                ttk.Button(win, text="Close", command=win.destroy).pack(pady=4)
+                win.wait_window()
+            except Exception as exc:  # noqa: BLE001
+                messagebox.showwarning("Preview", f"プレビューに失敗: {exc}")
+        try:
+            path.unlink(missing_ok=True)
+        except Exception:
+            pass
+
     def on_start(self) -> None:
+        # reset stop flag for each run
+        self.stop_flag = StopFlag()
+
         if not ensure_ready(self.rect_store.logical is not None):
             return
         count = self.count_var.get()
@@ -120,6 +150,7 @@ class ControlPanel(ttk.Frame):
                 self.stop_flag,
             )
             self.status.configure(text=f"Capturing… (0 / {count})")
+            self.poll_queue()
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Start", str(exc))
 
@@ -130,3 +161,18 @@ class ControlPanel(ttk.Frame):
     def on_export(self) -> None:
         messagebox.showinfo("PDF", "PDF export UI is not wired yet.")
 
+    def poll_queue(self) -> None:
+        while not self.queue.empty():
+            item = self.queue.get()
+            kind = item[0]
+            if kind == "progress":
+                _, idx = item
+                self.status.configure(text=f"Capturing… ({idx} done)")
+            elif kind == "error":
+                _, idx, msg = item
+                self.status.configure(text=f"Error at {idx}: {msg}")
+            elif kind == "done":
+                self.status.configure(text="Completed")
+        # keep polling while running
+        if not self.stop_flag.is_set():
+            self.after(100, self.poll_queue)

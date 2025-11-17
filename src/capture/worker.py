@@ -55,7 +55,10 @@ def run_capture(
             on_progress.put(("error", idx, str(exc)))
             break
 
-        time.sleep(max(0.0, wait_seconds))
+        # wait with stop responsiveness
+        if stop_flag.wait(max(0.0, wait_seconds)):
+            log_event(project_dir, "info", "Stopped during wait", f"seq={idx}")
+            break
 
     on_progress.put(("done",))
 
@@ -64,4 +67,3 @@ def start_worker(*args, **kwargs) -> threading.Thread:
     thread = threading.Thread(target=run_capture, args=args, kwargs=kwargs, daemon=True)
     thread.start()
     return thread
-

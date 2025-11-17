@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 from pathlib import Path
 from typing import Iterable, Optional
@@ -12,7 +13,9 @@ from PIL import Image
 
 def _as_jpeg(src: Path, quality: int) -> Path:
     img = Image.open(src)
-    tmp = Path(tempfile.mkstemp(suffix=".jpg")[1])
+    fd, name = tempfile.mkstemp(suffix=".jpg")
+    os.close(fd)
+    tmp = Path(name)
     img.convert("RGB").save(tmp, format="JPEG", quality=quality)
     return tmp
 
@@ -37,4 +40,3 @@ def export_pdf(images: Iterable[Path], output_pdf: Path, jpeg_quality: Optional[
     finally:
         for tmp in temp_files:
             tmp.unlink(missing_ok=True)
-
