@@ -21,9 +21,10 @@ except Exception:  # noqa: BLE001
     ImageTk = None
 from capture.rect_store import RectStore
 from gui.guards import ensure_ready
+from gui.export_dialog import ask_export_options
 from utils.logging import log_event
 from utils.scale import detect_scale
-from utils.status import toast
+from utils.status import toast, build_status
 from storage.settings import load_settings, save_settings, Settings
 import pyautogui  # type: ignore
 
@@ -39,6 +40,8 @@ class ControlPanel(ttk.Frame):
         self.stop_flag = StopFlag()
         self.queue: Queue = Queue()
         self.capture_start_ts: float | None = None
+        self.last_toast_pct: int = -1
+        self.capture_start_ts: float | None = None
 
         self.settings = load_settings(project_dir)
         self.count_var = tk.IntVar(value=self.settings.capture_count)
@@ -48,6 +51,8 @@ class ControlPanel(ttk.Frame):
         self.focus_restore = tk.BooleanVar(value=self.settings.focus_restore)
         self.click_x = tk.IntVar(value=self.settings.click_x)
         self.click_y = tk.IntVar(value=self.settings.click_y)
+        self.log_filter = tk.StringVar()
+        self.log_auto_follow = tk.BooleanVar(value=True)
         self.use_subprocess = tk.BooleanVar(value=True)
         self.capture_timeout = tk.DoubleVar(value=2.0)
 
@@ -86,11 +91,12 @@ class ControlPanel(ttk.Frame):
         btn_stop = ttk.Button(self, text="緊急停止", command=self.on_stop)
         btn_stop.grid(row=10, column=2, pady=4)
 
-        export_btn = ttk.Button(self, text="PDFとして保存", command=self.on_export)
-        export_btn.grid(row=11, column=0, columnspan=3, pady=6)
+        self.export_btn = ttk.Button(self, text="PDFとして保存", command=self.on_export)
+        self.export_btn.grid(row=11, column=0, columnspan=3, pady=6)
 
         log_btn = ttk.Button(self, text="ログを表示", command=self.on_show_log)
         log_btn.grid(row=12, column=0, columnspan=3, pady=6)
+        ttk.Checkbutton(self, text="ログ自動追従", variable=self.log_auto_follow).grid(row=13, column=0, columnspan=3, sticky="w")
 
     def _persist_settings(self) -> None:
         self.settings = Settings(
@@ -173,6 +179,7 @@ class ControlPanel(ttk.Frame):
             return
         log_event(self.project_dir, "info", "Start capture", f"count={count}, wait={wait}, scale={scale.logical_to_physical}")
         self.capture_start_ts = time.monotonic()
+        self.last_toast_pct = -1
 
         def page_action():
             if self.page_mode.get() == "click":
@@ -227,6 +234,7 @@ class ControlPanel(ttk.Frame):
                 use_subprocess=self.use_subprocess.get(),
                 capture_timeout=max(0.5, self.capture_timeout.get()),
             )
+            self.export_btn.state(["disabled"])
             self.status.configure(text=build_status("Capturing…", 0, count, self.capture_start_ts))
             self.poll_queue()
         except Exception as exc:  # noqa: BLE001
@@ -235,6 +243,7 @@ class ControlPanel(ttk.Frame):
     def on_stop(self) -> None:
         self.stop_flag.stop()
         self.status.configure(text="Stopped")
+        toast(self, "停止しました", level="warning")
 
     def on_export(self) -> None:
         path = filedialog.asksaveasfilename(defaultextension=".pdf", filetypes=[("PDF", "*.pdf")])
@@ -244,6 +253,7 @@ class ControlPanel(ttk.Frame):
         images = sorted(self.project_dir.glob("page_*.png"))
         if not images:
             messagebox.showwarning("PDF", "PNGが見つかりません")
+            toast(self, "PNGがありません", level="warning")
             return
         use_jpeg = messagebox.askyesno("PDF", "省サイズモード(JPEG変換)を使用しますか？")
         quality = 90 if use_jpeg else None
@@ -253,8 +263,10 @@ class ControlPanel(ttk.Frame):
             export_pdf(images, pdf_path, jpeg_quality=quality)
             messagebox.showinfo("PDF", f"保存しました: {pdf_path}")
             log_event(self.project_dir, "info", "PDF exported", str(pdf_path))
+            toast(self, f"PDF出力完了: {pdf_path.name}", level="info")
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("PDF", str(exc))
+            toast(self, f"PDF出力失敗: {exc}", level="error")
 
     def on_show_log(self) -> None:
         log_file = self.project_dir / "logs" / "app.log"
@@ -263,6 +275,15 @@ class ControlPanel(ttk.Frame):
             return
         win = tk.Toplevel(self)
         win.title("Log Viewer")
+        control_row = ttk.Frame(win)
+        control_row.pack(fill=tk.X, padx=4, pady=2)
+        ttk.Label(control_row, text="フィルタ(部分一致)").pack(side=tk.LEFT)
+        entry = ttk.Entry(control_row, textvariable=self.log_filter, width=24)
+        entry.pack(side=tk.LEFT, padx=4)
+        ttk.Button(control_row, text="適用", command=lambda: load_log()).pack(side=tk.LEFT, padx=2)
+        auto_chk = ttk.Checkbutton(control_row, text="自動追従", variable=self.log_auto_follow)
+        auto_chk.pack(side=tk.LEFT, padx=4)
+
         txt = tk.Text(win, width=100, height=30)
         txt.pack(fill=tk.BOTH, expand=True)
 
@@ -271,6 +292,9 @@ class ControlPanel(ttk.Frame):
                 content = log_file.read_text()[-12000:]
             except Exception as exc:  # noqa: BLE001
                 content = f"Failed to read log: {exc}"
+            filt = self.log_filter.get().strip().lower()
+            if filt:
+                content = "\n".join(line for line in content.splitlines() if filt in line.lower())
             txt.configure(state="normal")
             txt.delete("1.0", tk.END)
             txt.insert("1.0", content)
@@ -292,6 +316,14 @@ class ControlPanel(ttk.Frame):
 
         load_log()
 
+        def auto_follow() -> None:
+            if not self.log_auto_follow.get():
+                return
+            load_log()
+            win.after(1000, auto_follow)
+
+        auto_follow()
+
     def _copy_to_clipboard(self, widget: tk.Text) -> None:
         try:
             text = widget.get("1.0", tk.END)
@@ -308,14 +340,20 @@ class ControlPanel(ttk.Frame):
                 _, idx = item
                 total = self.count_var.get()
                 self.status.configure(text=build_status("Capturing…", idx, total, self.capture_start_ts))
+                pct = int(idx * 100 / max(1, total))
+                if pct >= self.last_toast_pct + 10:
+                    toast(self, f"{idx}/{total} キャプチャ完了", level="info", duration_ms=1200)
+                    self.last_toast_pct = pct
             elif kind == "error":
                 _, idx, msg = item
                 self.status.configure(text=f"Error at {idx}: {msg}")
                 self.stop_flag.stop()
+                toast(self, f"Error at {idx}: {msg}", level="error", duration_ms=2500)
             elif kind == "done":
                 total = self.count_var.get()
                 self.status.configure(text=f"Completed ({total} files)")
                 self.stop_flag.stop()
+                toast(self, f"完了 {total} 枚", level="info", duration_ms=1800)
         # keep polling while running
         if not self.stop_flag.is_set():
             self.after(100, self.poll_queue)

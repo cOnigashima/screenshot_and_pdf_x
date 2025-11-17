@@ -62,20 +62,26 @@ def run_capture(
                 cap_thread = threading.Thread(target=capture_func_thread, args=(rect, dest, stop_flag), daemon=True)
                 cap_thread.start()
                 # cooperative wait with stop responsiveness
+                start_wait = time.monotonic()
                 while cap_thread.is_alive():
-                    if stop_flag.wait(0.05):
+                    elapsed = time.monotonic() - start_wait
+                    remaining = max(0.0, capture_timeout - elapsed)
+                    tick = min(0.05, remaining) if remaining > 0 else 0.0
+                    if stop_flag.wait(tick):
                         log(project_dir, "info", "Stopped during capture", f"seq={idx}")
                         break
+                    if remaining <= 0:
+                        break
                 # ensure worker finishes (bounded join)
-                cap_thread.join(timeout=0.5)
+                cap_thread.join(timeout=0.05)
                 if cap_thread.is_alive():
-                    log(project_dir, "warning", "Capture thread did not exit promptly", f"seq={idx}")
-                    on_progress.put(("error", idx, "Capture thread hang"))
+                    log(project_dir, "error", "Capture thread hung", f"seq={idx}")
+                    on_progress.put(("error", idx, "Capture thread hung"))
                     stop_flag.stop()
                     break
-            if stop_flag.is_set():
-                break
-            on_progress.put(("progress", idx))
+                if stop_flag.is_set():
+                    break
+                on_progress.put(("progress", idx))
         except Exception as exc:  # noqa: BLE001
             log(project_dir, "error", "Capture failed", str(exc))
             on_progress.put(("error", idx, str(exc)))

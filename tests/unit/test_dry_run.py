@@ -7,6 +7,11 @@ from utils.permissions import PermissionResult
 def test_dry_run_black_detection(tmp_path: Path, monkeypatch):
     rect = (0, 0, 1, 1)
 
+    monkeypatch.setattr(
+        "capture.dry_run.all_required_permissions",
+        lambda: PermissionResult(True, "ok"),
+    )
+
     class DummyImg:
         def __init__(self):
             self.size = (1, 1)
