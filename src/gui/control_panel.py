@@ -13,6 +13,8 @@ from automation.page_turn import send_key, click_point
 from capture.worker import start_worker
 from capture.state import StopFlag
 from capture.dry_run import run_dry_run
+from capture.proc_capture import capture_image
+from capture.guard_logic import CaptureGuards
 
 try:
     from PIL import Image, ImageTk
@@ -26,7 +28,9 @@ from gui.export_dialog import ask_export_options
 from utils.logging import log_event
 from utils.scale import detect_scale
 from utils.status import toast, build_status
+from utils.disk_check import has_enough_space
 from storage.settings import load_settings, save_settings, Settings
+from storage.cleanup import cleanup_temp_dir
 import pyautogui  # type: ignore
 
 
@@ -42,6 +46,9 @@ class ControlPanel(ttk.Frame):
         self.queue: Queue = Queue()
         self.capture_start_ts: float | None = None
         self.last_toast_pct: int = -1
+        self.guards = CaptureGuards()
+        self.keep_files: list[Path] = []
+        self.keep_files: list[Path] = []
         self.capture_start_ts: float | None = None
 
         self.settings = load_settings(project_dir)
@@ -54,6 +61,8 @@ class ControlPanel(ttk.Frame):
         self.click_y = tk.IntVar(value=self.settings.click_y)
         self.retry_count = tk.IntVar(value=self.settings.retry_count)
         self.log_filter = tk.StringVar()
+        self.log_level_filter = tk.StringVar(value="ALL")
+        self.log_use_regex = tk.BooleanVar(value=False)
         self.log_auto_follow = tk.BooleanVar(value=True)
         self._update_click_hint()
         self.use_subprocess = tk.BooleanVar(value=self.settings.use_subprocess)
@@ -88,8 +97,9 @@ class ControlPanel(ttk.Frame):
         ttk.Checkbutton(self, text="サブプロセスキャプチャ(ハング防止)", variable=self.use_subprocess).grid(row=8, column=0, columnspan=3, sticky="w")
         ttk.Label(self, text="キャプチャtimeout(秒, 最小0.5)").grid(row=9, column=0, sticky="w")
         ttk.Entry(self, textvariable=self.capture_timeout, width=7).grid(row=9, column=1)
-        ttk.Label(self, text="Timeoutを超えたらエラーにして停止します").grid(row=9, column=0, columnspan=3, sticky="w")
-
+        ttk.Label(self, text="Timeout超過=停止 (推奨1〜2s、長すぎるとハング)").grid(row=9, column=0, columnspan=3, sticky="w")
+        ttk.Label(self, text="リトライ回数(合計試行=1+リトライ) 推奨0〜2").grid(row=10, column=0, columnspan=3, sticky="w")
+        
         self.status = ttk.Label(self, text="Status: idle")
         self.status.grid(row=11, column=0, columnspan=3, sticky="w", pady=6)
 
@@ -107,6 +117,7 @@ class ControlPanel(ttk.Frame):
         log_btn.grid(row=14, column=0, columnspan=3, pady=6)
         ttk.Checkbutton(self, text="ログ自動追従", variable=self.log_auto_follow).grid(row=15, column=0, columnspan=3, sticky="w")
         ttk.Button(self, text="ヘルプ", command=lambda: show_help(self)).grid(row=16, column=0, columnspan=3, pady=4)
+        ttk.Button(self, text="一時ファイルクリーンアップ", command=self.on_cleanup).grid(row=17, column=0, columnspan=3, pady=4)
 
     def _persist_settings(self) -> None:
         self.settings = Settings(
@@ -173,9 +184,22 @@ class ControlPanel(ttk.Frame):
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Range", str(exc)); return
 
+        # disk check: use existing first frame size if present, else estimate from rect
+        existing = sorted(self.project_dir.glob("page_*.png"))
+        if existing:
+            est_bytes = existing[0].stat().st_size
+        else:
+            est_bytes = estimate_png_bytes_from_rect(rect[2], rect[3], overhead=1.2)
+        if est_bytes > 0 and not has_enough_space(self.project_dir, est_bytes, count):
+            msg = f"空き容量が不足する可能性があります。\n推定必要 ~{int(est_bytes*count/1024/1024)} MB"
+            if not messagebox.askyesno("ディスク残量", msg + "\n続行しますか？"):
+                return
+
         self._persist_settings()
 
         scale = self.rect_store.get_scale()
+        # reset guards per run to avoid cross-run duplicate leakage
+        self.guards.reset()
         # warn if monitor scale/size changed since selection
         stored_phys = self.rect_store.get_screen_physical_size()
         try:
@@ -221,16 +245,18 @@ class ControlPanel(ttk.Frame):
                     if stop_flag.is_set():
                         return
                     img.save(dest)
-            
-            def capture_func_proc(r, dest):
-                import mss
-                from PIL import Image
+                    should_stop, reason = self.guards.check(dest, is_black=False)
+                    if should_stop:
+                        raise RuntimeError(reason)
 
-                monitor = {"top": r[1], "left": r[0], "width": r[2], "height": r[3]}
-                with mss.mss() as sct:
-                    shot = sct.grab(monitor)
-                    img = Image.frombytes("RGB", shot.size, shot.rgb)
-                    img.save(dest)
+            def capture_func_proc(r, dest):
+                capture_image(r, dest)
+
+            def retry_decision(_attempt: int) -> bool:
+                res = messagebox.askyesnocancel("重複/黒フレーム検出", "同じページを再撮影しますか？\nYes=リトライ / No=停止 / Cancel=停止")
+                if res is None:
+                    return False
+                return res
 
             start_worker(
                 self.project_dir,
@@ -245,6 +271,8 @@ class ControlPanel(ttk.Frame):
                 self.stop_flag,
                 use_subprocess=self.use_subprocess.get(),
                 capture_timeout=max(0.5, self.capture_timeout.get()),
+                guards=self.guards,
+                on_retry_decision=retry_decision,
             )
             self.export_btn.state(["disabled"])
             self.status.configure(text=build_status("Capturing…", 0, count, self.capture_start_ts))
@@ -290,9 +318,13 @@ class ControlPanel(ttk.Frame):
         win.title("Log Viewer")
         control_row = ttk.Frame(win)
         control_row.pack(fill=tk.X, padx=4, pady=2)
-        ttk.Label(control_row, text="フィルタ(部分一致)").pack(side=tk.LEFT)
+        ttk.Label(control_row, text="検索(部分/正規表現)").pack(side=tk.LEFT)
         entry = ttk.Entry(control_row, textvariable=self.log_filter, width=24)
         entry.pack(side=tk.LEFT, padx=4)
+        ttk.Checkbutton(control_row, text="Regex", variable=self.log_use_regex).pack(side=tk.LEFT)
+        ttk.Label(control_row, text="Level").pack(side=tk.LEFT, padx=2)
+        level_menu = ttk.OptionMenu(control_row, self.log_level_filter, self.log_level_filter.get(), "ALL", "INFO", "WARNING", "ERROR")
+        level_menu.pack(side=tk.LEFT, padx=2)
         ttk.Button(control_row, text="適用", command=lambda: load_log()).pack(side=tk.LEFT, padx=2)
         auto_chk = ttk.Checkbutton(control_row, text="自動追従", variable=self.log_auto_follow)
         auto_chk.pack(side=tk.LEFT, padx=4)
@@ -305,34 +337,18 @@ class ControlPanel(ttk.Frame):
                 content = log_file.read_text()[-12000:]
             except Exception as exc:  # noqa: BLE001
                 content = f"Failed to read log: {exc}"
-            filt = self.log_filter.get().strip().lower()
-            if filt:
-                filtered_lines = []
-                for line in content.splitlines():
-                    if filt in line.lower():
-                        filtered_lines.append(line)
-                content = "\n".join(filtered_lines)
+            filt = self.log_filter.get()
+            levels = None if self.log_level_filter.get() == "ALL" else [self.log_level_filter.get()]
+            content, tags = filter_and_color_log(content, filt, levels=levels, use_regex=self.log_use_regex.get())
             txt.configure(state="normal")
             txt.delete("1.0", tk.END)
             txt.insert("1.0", content)
-            # simple coloring by level
             txt.tag_config("ERROR", foreground="red")
             txt.tag_config("WARNING", foreground="orange")
             txt.tag_config("INFO", foreground="black")
-            if filt:
-                txt.tag_config("FILT", background="#fff6b3")
-            for line_idx, line in enumerate(content.splitlines(), start=1):
-                tag = None
-                if "[ERROR]" in line:
-                    tag = "ERROR"
-                elif "[WARNING]" in line:
-                    tag = "WARNING"
-                elif "[INFO]" in line:
-                    tag = "INFO"
-                if tag:
-                    txt.tag_add(tag, f"{line_idx}.0", f"{line_idx}.end")
-                if filt and filt in line.lower():
-                    txt.tag_add("FILT", f"{line_idx}.0", f"{line_idx}.end")
+            txt.tag_config("FILT", background="#fff6b3")
+            for line_no, tag in tags:
+                txt.tag_add(tag, f"{line_no}.0", f"{line_no}.end")
             txt.configure(state="disabled")
 
         btn_frame = ttk.Frame(win)
@@ -358,6 +374,19 @@ class ControlPanel(ttk.Frame):
             self.clipboard_append(text)
         except Exception:
             pass
+
+    def _cleanup_temp(self, keep: list[Path]) -> None:
+        try:
+            cleanup_temp_dir(self.project_dir, keep=keep)
+        except Exception:
+            pass
+
+    def on_cleanup(self) -> None:
+        keep = list(self.project_dir.glob("**/*.pdf")) + list(self.project_dir.glob("logs/*"))
+        if not messagebox.askyesno("クリーンアップ", "PNGを含む一時ファイルを削除しますか？\nPDFとログは残します。"):
+            return
+        self._cleanup_temp(keep=keep)
+        toast(self, "一時ファイルを削除しました", level="info")
 
     def poll_queue(self) -> None:
         while not self.queue.empty():
