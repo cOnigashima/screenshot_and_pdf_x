@@ -42,7 +42,15 @@ def run_capture(
         dest = next_filename(project_dir, output_pattern, idx)
         log(project_dir, "debug", "Capturing frame", f"seq={idx}, dest={dest.name}")
         try:
-            capture_func(rect, dest, stop_flag)
+            cap_thread = threading.Thread(target=capture_func, args=(rect, dest, stop_flag), daemon=True)
+            cap_thread.start()
+            while cap_thread.is_alive():
+                if stop_flag.wait(0.05):
+                    log(project_dir, "info", "Stopped during capture", f"seq={idx}")
+                    break
+            cap_thread.join(timeout=0)
+            if stop_flag.is_set():
+                break
             on_progress.put(("progress", idx))
         except Exception as exc:  # noqa: BLE001
             log(project_dir, "error", "Capture failed", str(exc))

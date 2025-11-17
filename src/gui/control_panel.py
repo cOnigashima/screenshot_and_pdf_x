@@ -238,13 +238,30 @@ class ControlPanel(ttk.Frame):
         win.title("Log Viewer")
         txt = tk.Text(win, width=100, height=30)
         txt.pack(fill=tk.BOTH, expand=True)
-        try:
-            content = log_file.read_text()[-8000:]
-        except Exception as exc:  # noqa: BLE001
-            content = f"Failed to read log: {exc}"
-        txt.insert("1.0", content)
-        txt.configure(state="disabled")
-        ttk.Button(win, text="閉じる", command=win.destroy).pack(pady=4)
+
+        def load_log() -> None:
+            try:
+                content = log_file.read_text()[-12000:]
+            except Exception as exc:  # noqa: BLE001
+                content = f"Failed to read log: {exc}"
+            txt.configure(state="normal")
+            txt.delete("1.0", tk.END)
+            txt.insert("1.0", content)
+            # simple coloring by level
+            txt.tag_config("ERROR", foreground="red")
+            txt.tag_config("WARNING", foreground="orange")
+            for line_idx, line in enumerate(content.splitlines(), start=1):
+                if "[ERROR]" in line:
+                    txt.tag_add("ERROR", f"{line_idx}.0", f"{line_idx}.end")
+                elif "[WARNING]" in line:
+                    txt.tag_add("WARNING", f"{line_idx}.0", f"{line_idx}.end")
+            txt.configure(state="disabled")
+
+        load_log()
+        btn_frame = ttk.Frame(win)
+        btn_frame.pack(fill=tk.X, pady=4)
+        ttk.Button(btn_frame, text="更新", command=load_log).pack(side=tk.LEFT, padx=4)
+        ttk.Button(btn_frame, text="閉じる", command=win.destroy).pack(side=tk.RIGHT, padx=4)
 
     def poll_queue(self) -> None:
         while not self.queue.empty():

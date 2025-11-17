@@ -6,10 +6,15 @@ from capture.worker import run_capture
 from capture.state import StopFlag
 
 
-def dummy_capture(rect, dest):
+def dummy_capture(rect, dest, stop_flag):
     import time
+
     dest.write_bytes(b"test")
-    time.sleep(0.3)
+    # simulate slower capture with cooperative checks every 50ms
+    for _ in range(6):
+        if stop_flag.is_set():
+            return
+        time.sleep(0.05)
 
 
 def test_stop_latency_under_half_second(tmp_path: Path):
