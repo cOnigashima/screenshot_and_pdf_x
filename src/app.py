@@ -19,6 +19,10 @@ def create_root() -> tk.Tk:
     root = tk.Tk()
     root.title("Screenshot & PDF X")
     root.geometry("420x420")
+    # bring to front to avoid hidden window issues on macOS
+    root.lift()
+    root.attributes('-topmost', True)
+    root.after(100, root.attributes, '-topmost', False)
     return root
 
 
