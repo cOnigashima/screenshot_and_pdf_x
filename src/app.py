@@ -18,11 +18,20 @@ from utils.error_hook import install_global_error_hook
 def create_root() -> tk.Tk:
     root = tk.Tk()
     root.title("Screenshot & PDF X")
-    root.geometry("420x420")
+    root.geometry("500x620")
+    # light background to avoid dark-on-dark in some macOS themes
+    root.configure(bg="#f2f2f2")
+    # prefer a standard ttk theme for visibility
+    try:
+        style = ttk.Style(root)
+        if style.theme_use() not in ("clam", "default", "alt"):
+            style.theme_use("clam")
+    except Exception:
+        pass
     # bring to front to avoid hidden window issues on macOS
     root.lift()
     root.attributes('-topmost', True)
-    root.after(100, root.attributes, '-topmost', False)
+    root.after(150, root.attributes, '-topmost', False)
     return root
 
 
