@@ -19,8 +19,8 @@ def create_root() -> tk.Tk:
     root = tk.Tk()
     root.title("Screenshot & PDF X")
     root.geometry("500x620")
-    # light background to avoid dark-on-dark in some macOS themes
-    root.configure(bg="#f2f2f2")
+    # background that contrasts in dark/light modes
+    root.configure(bg="#1e1e1e")
     # prefer a standard ttk theme for visibility
     try:
         style = ttk.Style(root)
