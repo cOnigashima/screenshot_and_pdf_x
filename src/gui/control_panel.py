@@ -22,6 +22,7 @@ from capture.rect_store import RectStore
 from gui.guards import ensure_ready
 from utils.logging import log_event
 from utils.scale import detect_scale
+from storage.settings import load_settings, save_settings, Settings
 
 
 PAGE_KEY_OPTIONS = ["right", "pagedown"]
@@ -35,13 +36,14 @@ class ControlPanel(ttk.Frame):
         self.stop_flag = StopFlag()
         self.queue: Queue = Queue()
 
-        self.count_var = tk.IntVar(value=10)
-        self.wait_var = tk.DoubleVar(value=2.0)
-        self.page_mode = tk.StringVar(value="key")
-        self.page_key = tk.StringVar(value="right")
-        self.focus_restore = tk.BooleanVar(value=False)
-        self.click_x = tk.IntVar(value=0)
-        self.click_y = tk.IntVar(value=0)
+        self.settings = load_settings(project_dir)
+        self.count_var = tk.IntVar(value=self.settings.capture_count)
+        self.wait_var = tk.DoubleVar(value=self.settings.wait_seconds)
+        self.page_mode = tk.StringVar(value=self.settings.page_mode)
+        self.page_key = tk.StringVar(value=self.settings.page_key)
+        self.focus_restore = tk.BooleanVar(value=self.settings.focus_restore)
+        self.click_x = tk.IntVar(value=self.settings.click_x)
+        self.click_y = tk.IntVar(value=self.settings.click_y)
 
         self.build_ui()
 
@@ -62,19 +64,35 @@ class ControlPanel(ttk.Frame):
         ttk.Label(self, text="クリック座標指定(論理)").grid(row=5, column=0, sticky="w")
         ttk.Entry(self, textvariable=self.click_x, width=7).grid(row=5, column=1)
         ttk.Entry(self, textvariable=self.click_y, width=7).grid(row=5, column=2)
+        ttk.Label(self, text="※未入力なら右端中央をクリック").grid(row=6, column=0, columnspan=3, sticky="w")
 
         self.status = ttk.Label(self, text="Status: idle")
-        self.status.grid(row=6, column=0, columnspan=3, sticky="w", pady=6)
+        self.status.grid(row=7, column=0, columnspan=3, sticky="w", pady=6)
 
         btn_run = ttk.Button(self, text="ドライラン", command=self.on_dry_run)
-        btn_run.grid(row=7, column=0, pady=4)
+        btn_run.grid(row=8, column=0, pady=4)
         btn_start = ttk.Button(self, text="自動キャプチャ開始", command=self.on_start)
-        btn_start.grid(row=7, column=1, pady=4)
+        btn_start.grid(row=8, column=1, pady=4)
         btn_stop = ttk.Button(self, text="緊急停止", command=self.on_stop)
-        btn_stop.grid(row=7, column=2, pady=4)
+        btn_stop.grid(row=8, column=2, pady=4)
 
         export_btn = ttk.Button(self, text="PDFとして保存", command=self.on_export)
-        export_btn.grid(row=8, column=0, columnspan=3, pady=6)
+        export_btn.grid(row=9, column=0, columnspan=3, pady=6)
+
+        log_btn = ttk.Button(self, text="ログを表示", command=self.on_show_log)
+        log_btn.grid(row=10, column=0, columnspan=3, pady=6)
+
+    def _persist_settings(self) -> None:
+        self.settings = Settings(
+            capture_count=self.count_var.get(),
+            wait_seconds=self.wait_var.get(),
+            page_mode=self.page_mode.get(),
+            page_key=self.page_key.get(),
+            click_x=self.click_x.get(),
+            click_y=self.click_y.get(),
+            focus_restore=self.focus_restore.get(),
+        )
+        save_settings(self.project_dir, self.settings)
 
     # stub: these handlers will be refined later
     def on_dry_run(self) -> None:
@@ -84,6 +102,7 @@ class ControlPanel(ttk.Frame):
             rect = self.rect_store.get_physical()
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Range", str(exc)); return
+        self._persist_settings()
         ok, path, is_black = run_dry_run(self.project_dir, rect)
         if not ok:
             self.status.configure(text="Dry-run failed")
@@ -123,6 +142,8 @@ class ControlPanel(ttk.Frame):
             rect = self.rect_store.get_physical()
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Range", str(exc)); return
+
+        self._persist_settings()
 
         scale = detect_scale()
         log_event(self.project_dir, "info", "Start capture", f"count={count}, wait={wait}, scale={scale.logical_to_physical}")
@@ -191,6 +212,23 @@ class ControlPanel(ttk.Frame):
             log_event(self.project_dir, "info", "PDF exported", str(pdf_path))
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("PDF", str(exc))
+
+    def on_show_log(self) -> None:
+        log_file = self.project_dir / "logs" / "app.log"
+        if not log_file.exists():
+            messagebox.showinfo("ログ", "ログがまだありません")
+            return
+        win = tk.Toplevel(self)
+        win.title("Log Viewer")
+        txt = tk.Text(win, width=100, height=30)
+        txt.pack(fill=tk.BOTH, expand=True)
+        try:
+            content = log_file.read_text()[-8000:]
+        except Exception as exc:  # noqa: BLE001
+            content = f"Failed to read log: {exc}"
+        txt.insert("1.0", content)
+        txt.configure(state="disabled")
+        ttk.Button(win, text="閉じる", command=win.destroy).pack(pady=4)
 
     def poll_queue(self) -> None:
         while not self.queue.empty():
