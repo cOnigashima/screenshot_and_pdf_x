@@ -7,7 +7,9 @@ from capture.state import StopFlag
 
 
 def dummy_capture(rect, dest):
+    import time
     dest.write_bytes(b"test")
+    time.sleep(0.3)
 
 
 def test_stop_latency_under_half_second(tmp_path: Path):

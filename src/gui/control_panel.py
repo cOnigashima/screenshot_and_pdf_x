@@ -177,7 +177,7 @@ class ControlPanel(ttk.Frame):
                 send_key(self.page_key.get())
 
         try:
-            def capture_func(r, dest):
+            def capture_func(r, dest, stop_flag):
                 import mss
                 from PIL import Image
 
@@ -186,6 +186,8 @@ class ControlPanel(ttk.Frame):
                     shot = sct.grab(monitor)
                     img = Image.frombytes("RGB", shot.size, shot.rgb)
                     img.save(dest)
+                    if stop_flag.is_set():
+                        return
 
             start_worker(
                 self.project_dir,

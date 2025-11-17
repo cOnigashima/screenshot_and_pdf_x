@@ -23,44 +23,57 @@ def run_capture(
     count: int,
     wait_seconds: float,
     page_advance: Callable[[], None],
-    capture_func: Callable[[Rect, Path], None],
+    capture_func: Callable[[Rect, Path, StopFlag], None],
     on_progress: Queue,
     stop_flag: StopFlag,
+    log=log_event,
 ) -> None:
-    """Basic capture loop. capture_func should perform screenshot to dest path."""
+    """Basic capture loop. capture_func should perform screenshot to dest path.
 
+    capture_func receives stop_flag and should check it to remain responsive.
+    """
+
+    log(project_dir, "info", "Capture run started", f"count={count}, wait={wait_seconds}")
     for idx in range(1, count + 1):
         if stop_flag.is_set():
-            log_event(project_dir, "info", "Stopped by user", f"seq={idx}")
+            log(project_dir, "info", "Stopped by user", f"seq={idx}")
             break
 
         dest = next_filename(project_dir, output_pattern, idx)
+        log(project_dir, "debug", "Capturing frame", f"seq={idx}, dest={dest.name}")
         try:
-            capture_func(rect, dest)
+            capture_func(rect, dest, stop_flag)
             on_progress.put(("progress", idx))
         except Exception as exc:  # noqa: BLE001
-            log_event(project_dir, "error", "Capture failed", str(exc))
+            log(project_dir, "error", "Capture failed", str(exc))
             on_progress.put(("error", idx, str(exc)))
             break
 
         if stop_flag.is_set():
-            log_event(project_dir, "info", "Stopped after capture", f"seq={idx}")
+            log(project_dir, "info", "Stopped after capture", f"seq={idx}")
             break
 
         # page advance
         try:
             page_advance()
+            log(project_dir, "debug", "Page advanced", f"seq={idx}")
         except Exception as exc:  # noqa: BLE001
-            log_event(project_dir, "error", "Page advance failed", str(exc))
+            log(project_dir, "error", "Page advance failed", str(exc))
             on_progress.put(("error", idx, str(exc)))
             break
 
-        # wait with stop responsiveness
-        if stop_flag.wait(max(0.0, wait_seconds)):
-            log_event(project_dir, "info", "Stopped during wait", f"seq={idx}")
-            break
+        # wait with fine-grained stop
+        remaining = max(0.0, wait_seconds)
+        slice_len = min(0.05, remaining) if remaining > 0 else 0.0
+        while remaining > 0:
+            if stop_flag.wait(slice_len):
+                log(project_dir, "info", "Stopped during wait", f"seq={idx}")
+                remaining = 0
+                break
+            remaining -= slice_len
 
     on_progress.put(("done",))
+    log(project_dir, "info", "Capture run ended", f"completed={idx if 'idx' in locals() else 0}")
 
 
 def start_worker(*args, **kwargs) -> threading.Thread:

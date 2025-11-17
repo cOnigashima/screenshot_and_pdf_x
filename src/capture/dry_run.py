@@ -16,11 +16,16 @@ def _is_black(img) -> bool:
     return all(lo == 0 and hi == 0 for lo, hi in extrema)
 
 
-def run_dry_run(project_dir: Path, rect: Rect, output_name: str = "page_0001.png") -> Tuple[bool, Path, bool]:
+def run_dry_run(
+    project_dir: Path,
+    rect: Rect,
+    output_name: str = "page_0001.png",
+    log=log_event,
+) -> Tuple[bool, Path, bool]:
     perm = all_required_permissions()
     out_path = project_dir / output_name
     if not perm.granted:
-        log_event(project_dir, "error", "Permission check failed", perm.message)
+        log(project_dir, "error", "Permission check failed", perm.message)
         return False, out_path, False
 
     try:
@@ -33,8 +38,8 @@ def run_dry_run(project_dir: Path, rect: Rect, output_name: str = "page_0001.png
             img = Image.frombytes("RGB", shot.size, shot.rgb)
             img.save(out_path)
         black = _is_black(img)
-        log_event(project_dir, "info", "Dry-run success", f"rect={rect}, black={black}")
+        log(project_dir, "info", "Dry-run success", f"rect={rect}, black={black}")
         return True, out_path, black
     except Exception as exc:  # noqa: BLE001
-        log_event(project_dir, "error", "Dry-run failed", str(exc))
+        log(project_dir, "error", "Dry-run failed", str(exc))
         return False, out_path, False
