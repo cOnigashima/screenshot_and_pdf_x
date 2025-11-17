@@ -7,7 +7,7 @@ import time
 from typing import Optional
 
 
-def toast(root: tk.Misc, message: str, duration_ms: int = 2000, level: str = "info") -> None:
+def toast(root: tk.Misc, message: str, duration_ms: int = 2000, level: str = "info", max_width: int = 320) -> None:
     win = tk.Toplevel(root)
     win.overrideredirect(True)
     win.attributes("-topmost", True)
@@ -19,7 +19,7 @@ def toast(root: tk.Misc, message: str, duration_ms: int = 2000, level: str = "in
     bg = colors.get(level, "#eef")
     frame = tk.Frame(win, bg=bg, bd=1, relief="solid")
     frame.pack(fill=tk.BOTH, expand=True)
-    label = tk.Label(frame, text=message, bg=bg, padx=10, pady=6)
+    label = tk.Label(frame, text=message, bg=bg, padx=10, pady=6, wraplength=max_width)
     label.pack()
 
     # position bottom-right of root

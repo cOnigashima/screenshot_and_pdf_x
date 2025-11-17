@@ -50,6 +50,7 @@ def run_capture(
         success = False
         for attempt in range(1, attempts + 1):
             failed = False
+            error_reason = "Capture failed"
             try:
                 if use_subprocess and capture_func_proc is not None:
                     proc = multiprocessing.Process(target=capture_func_proc, args=(rect, dest))
@@ -60,8 +61,10 @@ def run_capture(
                         proc.terminate()
                         proc.join()
                         failed = True
+                        error_reason = "Capture timeout"
                     elif proc.exitcode not in (0, None):
                         failed = True
+                        error_reason = f"Capture process failed ({proc.exitcode})"
                 else:
                     cap_thread = threading.Thread(target=capture_func_thread, args=(rect, dest, stop_flag), daemon=True)
                     cap_thread.start()
@@ -79,8 +82,10 @@ def run_capture(
                     if cap_thread.is_alive():
                         log(project_dir, "error", "Capture thread hung", f"seq={idx}")
                         failed = True
+                        error_reason = "Capture thread hung"
                 if stop_flag.is_set():
                     failed = True
+                    error_reason = "Stopped"
                 if not failed:
                     on_progress.put(("progress", idx))
                     success = True
@@ -88,11 +93,12 @@ def run_capture(
             except Exception as exc:  # noqa: BLE001
                 log(project_dir, "error", "Capture failed", str(exc))
                 failed = True
+                error_reason = str(exc)
             if failed:
                 if attempt < attempts and not stop_flag.is_set():
                     log(project_dir, "warning", "Retrying capture", f"seq={idx} attempt={attempt}")
                     continue
-                on_progress.put(("error", idx, "Capture failed"))
+                on_progress.put(("error", idx, error_reason))
                 stop_flag.stop()
                 break
 
