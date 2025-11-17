@@ -23,6 +23,7 @@ from gui.guards import ensure_ready
 from utils.logging import log_event
 from utils.scale import detect_scale
 from storage.settings import load_settings, save_settings, Settings
+import pyautogui  # type: ignore
 
 
 PAGE_KEY_OPTIONS = ["right", "pagedown"]
@@ -146,6 +147,19 @@ class ControlPanel(ttk.Frame):
         self._persist_settings()
 
         scale = self.rect_store.get_scale()
+        # warn if monitor scale/size changed since selection
+        stored_phys = self.rect_store.get_screen_physical_size()
+        try:
+            current_phys = (pyautogui.size().width, pyautogui.size().height)
+        except Exception:
+            current_phys = None
+        if stored_phys and current_phys and stored_phys != current_phys:
+            res = messagebox.askyesno(
+                "モニタ変更?",
+                "範囲選択時と画面解像度が異なります。続行しますか？(再選択推奨)",
+            )
+            if not res:
+                return
         log_event(self.project_dir, "info", "Start capture", f"count={count}, wait={wait}, scale={scale.logical_to_physical}")
 
         def page_action():

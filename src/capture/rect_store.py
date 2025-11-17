@@ -16,11 +16,13 @@ class RectStore:
     logical: Optional[Rect] = None
     physical: Optional[Rect] = None
     scale: Optional[ScaleInfo] = None
+    screen_physical_size: Optional[Tuple[int, int]] = None
 
-    def set_logical(self, rect: Rect, scale: ScaleInfo) -> None:
+    def set_logical(self, rect: Rect, scale: ScaleInfo, screen_physical_size: Optional[Tuple[int, int]] = None) -> None:
         self.logical = rect
         self.scale = scale
         self.physical = logical_rect_to_physical(rect, scale)
+        self.screen_physical_size = screen_physical_size
 
     def get_physical(self) -> Rect:
         if self.physical is None:
@@ -31,6 +33,9 @@ class RectStore:
         if self.scale is None:
             raise ValueError("Scale not set")
         return self.scale
+
+    def get_screen_physical_size(self) -> Optional[Tuple[int, int]]:
+        return self.screen_physical_size
 
     def get_logical(self) -> Rect:
         if self.logical is None:

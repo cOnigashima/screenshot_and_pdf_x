@@ -36,7 +36,13 @@ def main() -> None:
             logical = select_range(root)
             logical_size = (root.winfo_screenwidth(), root.winfo_screenheight())
             scale = detect_scale(logical_size)
-            rect_store.set_logical(logical, scale)
+            try:
+                import pyautogui  # type: ignore
+
+                phys_size = (pyautogui.size().width, pyautogui.size().height)
+            except Exception:
+                phys_size = None
+            rect_store.set_logical(logical, scale, phys_size)
             messagebox.showinfo("範囲", f"保存しました: {logical}")
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("範囲", str(exc))
