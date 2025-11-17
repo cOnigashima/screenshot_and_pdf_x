@@ -70,6 +70,15 @@ def open_system_settings_privacy(kind: str) -> None:
         pass
 
 
+def summarize_permissions() -> str:
+    screen = check_screen_recording()
+    access = check_accessibility()
+    parts = []
+    parts.append(f"ScreenRecording: {'OK' if screen.granted else 'NG'}")
+    parts.append(f"Accessibility: {'OK' if access.granted else 'NG'}")
+    return ", ".join(parts)
+
+
 def check_accessibility() -> PermissionResult:
     system = platform.system()
     if system != "Darwin":

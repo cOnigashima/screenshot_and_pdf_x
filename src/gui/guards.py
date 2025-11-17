@@ -5,7 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import messagebox
 
-from utils.permissions import all_required_permissions, open_system_settings_privacy
+from utils.permissions import all_required_permissions, open_system_settings_privacy, summarize_permissions
 
 
 def ensure_ready(range_set: bool) -> bool:
@@ -13,7 +13,8 @@ def ensure_ready(range_set: bool) -> bool:
     if not perm.granted:
         detail = perm.detail or ""
         action = perm.next_action or "System Settings を開きますか？"
-        res = messagebox.askyesno("Permission", f"{perm.message}\n{detail}\n\n{action}")
+        summary = summarize_permissions()
+        res = messagebox.askyesno("Permission", f"{perm.message}\n{detail}\n現在: {summary}\n\n{action}")
         if res:
             open_system_settings_privacy("screen")
             open_system_settings_privacy("accessibility")
