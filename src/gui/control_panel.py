@@ -154,12 +154,12 @@ class ControlPanel(ttk.Frame):
         except Exception:
             current_phys = None
         if stored_phys and current_phys and stored_phys != current_phys:
-            res = messagebox.askyesno(
-                "モニタ変更?",
-                "範囲選択時と画面解像度が異なります。続行しますか？(再選択推奨)",
+            messagebox.showwarning(
+                "モニタ変更",
+                "範囲選択時と現在の画面解像度が異なります。範囲を再指定してください。",
             )
-            if not res:
-                return
+            self.rect_store.logical = None
+            return
         log_event(self.project_dir, "info", "Start capture", f"count={count}, wait={wait}, scale={scale.logical_to_physical}")
 
         def page_action():

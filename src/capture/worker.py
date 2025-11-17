@@ -53,6 +53,9 @@ def run_capture(
             cap_thread.join(timeout=0.5)
             if cap_thread.is_alive():
                 log(project_dir, "warning", "Capture thread did not exit promptly", f"seq={idx}")
+                on_progress.put(("error", idx, "Capture thread hang"))
+                stop_flag.stop()
+                break
             if stop_flag.is_set():
                 break
             on_progress.put(("progress", idx))
