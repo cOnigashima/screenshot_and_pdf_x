@@ -51,6 +51,7 @@ class ControlPanel(ttk.Frame):
         self.focus_restore = tk.BooleanVar(value=self.settings.focus_restore)
         self.click_x = tk.IntVar(value=self.settings.click_x)
         self.click_y = tk.IntVar(value=self.settings.click_y)
+        self.retry_count = tk.IntVar(value=self.settings.retry_count)
         self.log_filter = tk.StringVar()
         self.log_auto_follow = tk.BooleanVar(value=True)
         self._update_click_hint()
@@ -65,6 +66,9 @@ class ControlPanel(ttk.Frame):
 
         ttk.Label(self, text="待機秒").grid(row=1, column=0, sticky="w")
         ttk.Entry(self, textvariable=self.wait_var, width=7).grid(row=1, column=1)
+        ttk.Label(self, text="リトライ回数").grid(row=1, column=2, sticky="w")
+        ttk.Entry(self, textvariable=self.retry_count, width=5).grid(row=1, column=3)
+        ttk.Label(self, text="(0-3 推奨)").grid(row=1, column=4, sticky="w")
 
         ttk.Label(self, text="ページ送り").grid(row=2, column=0, sticky="w")
         ttk.Radiobutton(self, text="キー", variable=self.page_mode, value="key").grid(row=2, column=1, sticky="w")
@@ -113,7 +117,7 @@ class ControlPanel(ttk.Frame):
             focus_restore=self.focus_restore.get(),
             use_subprocess=self.use_subprocess.get(),
             capture_timeout=self.capture_timeout.get(),
-            retry_count=self.settings.retry_count,
+            retry_count=max(0, self.retry_count.get()),
         )
         save_settings(self.project_dir, self.settings)
         self._update_click_hint()
@@ -308,11 +312,17 @@ class ControlPanel(ttk.Frame):
             # simple coloring by level
             txt.tag_config("ERROR", foreground="red")
             txt.tag_config("WARNING", foreground="orange")
+            txt.tag_config("INFO", foreground="black")
             for line_idx, line in enumerate(content.splitlines(), start=1):
+                tag = None
                 if "[ERROR]" in line:
-                    txt.tag_add("ERROR", f"{line_idx}.0", f"{line_idx}.end")
+                    tag = "ERROR"
                 elif "[WARNING]" in line:
-                    txt.tag_add("WARNING", f"{line_idx}.0", f"{line_idx}.end")
+                    tag = "WARNING"
+                elif "[INFO]" in line:
+                    tag = "INFO"
+                if tag:
+                    txt.tag_add(tag, f"{line_idx}.0", f"{line_idx}.end")
             txt.configure(state="disabled")
 
         btn_frame = ttk.Frame(win)

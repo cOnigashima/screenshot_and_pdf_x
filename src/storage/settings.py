@@ -17,6 +17,7 @@ class Settings:
     click_x: int = 0
     click_y: int = 0
     focus_restore: bool = False
+    retry_count: int = 0
     use_subprocess: bool = True
     capture_timeout: float = 2.0
     retry_count: int = 0
