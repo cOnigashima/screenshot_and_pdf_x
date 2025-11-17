@@ -1,4 +1,4 @@
-"""Capture worker skeleton using a thread and queue for UI updates."""
+"""Capture worker skeleton using a thread/subprocess and queue for UI updates."""
 
 from __future__ import annotations
 
@@ -25,19 +25,17 @@ def run_capture(
     wait_seconds: float,
     page_advance: Callable[[], None],
     capture_func_thread: Callable[[Rect, Path, StopFlag], None],
-    on_progress: Queue,
-    stop_flag: StopFlag,
     capture_func_proc: Optional[Callable[[Rect, Path], None]] = None,
+    on_progress: Optional[Queue] = None,
+    stop_flag: Optional[StopFlag] = None,
     log=log_event,
     use_subprocess: bool = False,
     capture_timeout: float = 2.0,
+    retry_count: int = 0,
 ) -> None:
-    """Capture loop.
-
-    capture_func_thread receives stop_flag and should check it to remain responsive.
-    When use_subprocess is True and capture_func_proc is provided, each capture is
-    executed in a subprocess with a timeout to avoid hangs.
-    """
+    """Capture loop with optional subprocess timeout and retry."""
+    on_progress = on_progress or Queue()
+    stop_flag = stop_flag or StopFlag()
 
     log(project_dir, "info", "Capture run started", f"count={count}, wait={wait_seconds}")
     for idx in range(1, count + 1):
@@ -47,52 +45,64 @@ def run_capture(
 
         dest = next_filename(project_dir, output_pattern, idx)
         log(project_dir, "debug", "Capturing frame", f"seq={idx}, dest={dest.name}")
-        try:
-            if use_subprocess and capture_func_proc is not None:
-                proc = multiprocessing.Process(target=capture_func_proc, args=(rect, dest))
-                proc.start()
-                proc.join(capture_timeout)
-                if proc.is_alive():
-                    log(project_dir, "error", "Capture process timeout", f"seq={idx}")
-                    proc.terminate()
-                    proc.join()
-                    on_progress.put(("error", idx, "Capture timeout"))
-                    stop_flag.stop()
-                    break
-            else:
-                cap_thread = threading.Thread(target=capture_func_thread, args=(rect, dest, stop_flag), daemon=True)
-                cap_thread.start()
-                # cooperative wait with stop responsiveness
-                start_wait = time.monotonic()
-                while cap_thread.is_alive():
-                    elapsed = time.monotonic() - start_wait
-                    remaining = max(0.0, capture_timeout - elapsed)
-                    tick = min(0.05, remaining) if remaining > 0 else 0.0
-                    if stop_flag.wait(tick):
-                        log(project_dir, "info", "Stopped during capture", f"seq={idx}")
-                        break
-                    if remaining <= 0:
-                        break
-                # ensure worker finishes (bounded join)
-                cap_thread.join(timeout=0.05)
-                if cap_thread.is_alive():
-                    log(project_dir, "error", "Capture thread hung", f"seq={idx}")
-                    on_progress.put(("error", idx, "Capture thread hung"))
-                    stop_flag.stop()
-                    break
+
+        attempts = retry_count + 1
+        success = False
+        for attempt in range(1, attempts + 1):
+            failed = False
+            try:
+                if use_subprocess and capture_func_proc is not None:
+                    proc = multiprocessing.Process(target=capture_func_proc, args=(rect, dest))
+                    proc.start()
+                    proc.join(capture_timeout)
+                    if proc.is_alive():
+                        log(project_dir, "error", "Capture process timeout", f"seq={idx} attempt={attempt}")
+                        proc.terminate()
+                        proc.join()
+                        failed = True
+                    elif proc.exitcode not in (0, None):
+                        failed = True
+                else:
+                    cap_thread = threading.Thread(target=capture_func_thread, args=(rect, dest, stop_flag), daemon=True)
+                    cap_thread.start()
+                    start_wait = time.monotonic()
+                    while cap_thread.is_alive():
+                        elapsed = time.monotonic() - start_wait
+                        remaining = max(0.0, capture_timeout - elapsed)
+                        tick = min(0.05, remaining) if remaining > 0 else 0.01
+                        if stop_flag.wait(tick):
+                            log(project_dir, "info", "Stopped during capture", f"seq={idx}")
+                            break
+                        if remaining <= 0:
+                            break
+                    cap_thread.join(timeout=0.2)
+                    if cap_thread.is_alive():
+                        log(project_dir, "error", "Capture thread hung", f"seq={idx}")
+                        failed = True
                 if stop_flag.is_set():
+                    failed = True
+                if not failed:
+                    on_progress.put(("progress", idx))
+                    success = True
                     break
-                on_progress.put(("progress", idx))
-        except Exception as exc:  # noqa: BLE001
-            log(project_dir, "error", "Capture failed", str(exc))
-            on_progress.put(("error", idx, str(exc)))
+            except Exception as exc:  # noqa: BLE001
+                log(project_dir, "error", "Capture failed", str(exc))
+                failed = True
+            if failed:
+                if attempt < attempts and not stop_flag.is_set():
+                    log(project_dir, "warning", "Retrying capture", f"seq={idx} attempt={attempt}")
+                    continue
+                on_progress.put(("error", idx, "Capture failed"))
+                stop_flag.stop()
+                break
+
+        if not success:
             break
 
         if stop_flag.is_set():
             log(project_dir, "info", "Stopped after capture", f"seq={idx}")
             break
 
-        # page advance
         try:
             page_advance()
             log(project_dir, "debug", "Page advanced", f"seq={idx}")

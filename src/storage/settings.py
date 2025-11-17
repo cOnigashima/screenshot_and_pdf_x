@@ -19,6 +19,7 @@ class Settings:
     focus_restore: bool = False
     use_subprocess: bool = True
     capture_timeout: float = 2.0
+    retry_count: int = 0
 
 
 def settings_path(project_dir: Path) -> Path:

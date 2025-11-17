@@ -53,8 +53,9 @@ class ControlPanel(ttk.Frame):
         self.click_y = tk.IntVar(value=self.settings.click_y)
         self.log_filter = tk.StringVar()
         self.log_auto_follow = tk.BooleanVar(value=True)
-        self.use_subprocess = tk.BooleanVar(value=True)
-        self.capture_timeout = tk.DoubleVar(value=2.0)
+        self._update_click_hint()
+        self.use_subprocess = tk.BooleanVar(value=self.settings.use_subprocess)
+        self.capture_timeout = tk.DoubleVar(value=self.settings.capture_timeout)
 
         self.build_ui()
 
@@ -76,28 +77,30 @@ class ControlPanel(ttk.Frame):
         ttk.Entry(self, textvariable=self.click_x, width=7).grid(row=5, column=1)
         ttk.Entry(self, textvariable=self.click_y, width=7).grid(row=5, column=2)
         ttk.Label(self, text="※未入力なら右端中央をクリック").grid(row=6, column=0, columnspan=3, sticky="w")
+        self.click_hint = ttk.Label(self, text="現在: 右端中央 / フォーカス復帰 OFF", foreground="gray")
+        self.click_hint.grid(row=7, column=0, columnspan=3, sticky="w")
 
-        ttk.Checkbutton(self, text="サブプロセスキャプチャ(ハング防止)", variable=self.use_subprocess).grid(row=7, column=0, columnspan=3, sticky="w")
-        ttk.Label(self, text="キャプチャtimeout(秒, 最小0.5)").grid(row=8, column=0, sticky="w")
-        ttk.Entry(self, textvariable=self.capture_timeout, width=7).grid(row=8, column=1)
+        ttk.Checkbutton(self, text="サブプロセスキャプチャ(ハング防止)", variable=self.use_subprocess).grid(row=8, column=0, columnspan=3, sticky="w")
+        ttk.Label(self, text="キャプチャtimeout(秒, 最小0.5)").grid(row=9, column=0, sticky="w")
+        ttk.Entry(self, textvariable=self.capture_timeout, width=7).grid(row=9, column=1)
         ttk.Label(self, text="Timeoutを超えたらエラーにして停止します").grid(row=9, column=0, columnspan=3, sticky="w")
 
         self.status = ttk.Label(self, text="Status: idle")
-        self.status.grid(row=9, column=0, columnspan=3, sticky="w", pady=6)
+        self.status.grid(row=11, column=0, columnspan=3, sticky="w", pady=6)
 
         btn_run = ttk.Button(self, text="ドライラン", command=self.on_dry_run)
-        btn_run.grid(row=10, column=0, pady=4)
+        btn_run.grid(row=12, column=0, pady=4)
         btn_start = ttk.Button(self, text="自動キャプチャ開始", command=self.on_start)
-        btn_start.grid(row=10, column=1, pady=4)
+        btn_start.grid(row=12, column=1, pady=4)
         btn_stop = ttk.Button(self, text="緊急停止", command=self.on_stop)
-        btn_stop.grid(row=10, column=2, pady=4)
+        btn_stop.grid(row=12, column=2, pady=4)
 
         self.export_btn = ttk.Button(self, text="PDFとして保存", command=self.on_export)
-        self.export_btn.grid(row=11, column=0, columnspan=3, pady=6)
+        self.export_btn.grid(row=13, column=0, columnspan=3, pady=6)
 
         log_btn = ttk.Button(self, text="ログを表示", command=self.on_show_log)
-        log_btn.grid(row=12, column=0, columnspan=3, pady=6)
-        ttk.Checkbutton(self, text="ログ自動追従", variable=self.log_auto_follow).grid(row=13, column=0, columnspan=3, sticky="w")
+        log_btn.grid(row=14, column=0, columnspan=3, pady=6)
+        ttk.Checkbutton(self, text="ログ自動追従", variable=self.log_auto_follow).grid(row=15, column=0, columnspan=3, sticky="w")
 
     def _persist_settings(self) -> None:
         self.settings = Settings(
@@ -110,8 +113,10 @@ class ControlPanel(ttk.Frame):
             focus_restore=self.focus_restore.get(),
             use_subprocess=self.use_subprocess.get(),
             capture_timeout=self.capture_timeout.get(),
+            retry_count=self.settings.retry_count,
         )
         save_settings(self.project_dir, self.settings)
+        self._update_click_hint()
 
     # stub: these handlers will be refined later
     def on_dry_run(self) -> None:
@@ -361,3 +366,18 @@ class ControlPanel(ttk.Frame):
         # keep polling while running
         if not self.stop_flag.is_set():
             self.after(100, self.poll_queue)
+
+    def _update_click_hint(self) -> None:
+        if not hasattr(self, "click_hint"):
+            return
+        if self.page_mode.get() != "click":
+            text = "送信方法: キー送信"
+        else:
+            coords = (
+                f"({self.click_x.get()}, {self.click_y.get()})"
+                if self.click_x.get() or self.click_y.get()
+                else "右端中央"
+            )
+            focus = "ON" if self.focus_restore.get() else "OFF"
+            text = f"クリック座標: {coords} / フォーカス復帰 {focus}"
+        self.click_hint.configure(text=text)
