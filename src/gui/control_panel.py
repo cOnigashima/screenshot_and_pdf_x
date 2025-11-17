@@ -1,0 +1,132 @@
+"""Control panel UI for starting/stopping capture (prototype)."""
+
+from __future__ import annotations
+
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+from pathlib import Path
+from queue import Queue
+from typing import Callable
+
+from automation.page_turn import send_key, click_point
+from capture.worker import start_worker
+from capture.state import StopFlag
+from capture.dry_run import run_dry_run
+from capture.rect_store import RectStore
+from gui.guards import ensure_ready
+from utils.logging import log_event
+from utils.scale import detect_scale
+
+
+PAGE_KEY_OPTIONS = ["right", "pagedown"]
+
+
+class ControlPanel(ttk.Frame):
+    def __init__(self, master: tk.Misc, project_dir: Path, rect_store: RectStore) -> None:
+        super().__init__(master)
+        self.project_dir = project_dir
+        self.rect_store = rect_store
+        self.stop_flag = StopFlag()
+        self.queue: Queue = Queue()
+
+        self.count_var = tk.IntVar(value=10)
+        self.wait_var = tk.DoubleVar(value=2.0)
+        self.page_mode = tk.StringVar(value="key")
+        self.page_key = tk.StringVar(value="right")
+
+        self.build_ui()
+
+    def build_ui(self) -> None:
+        ttk.Label(self, text="キャプチャ枚数").grid(row=0, column=0, sticky="w")
+        ttk.Entry(self, textvariable=self.count_var, width=7).grid(row=0, column=1)
+
+        ttk.Label(self, text="待機秒").grid(row=1, column=0, sticky="w")
+        ttk.Entry(self, textvariable=self.wait_var, width=7).grid(row=1, column=1)
+
+        ttk.Label(self, text="ページ送り").grid(row=2, column=0, sticky="w")
+        ttk.Radiobutton(self, text="キー", variable=self.page_mode, value="key").grid(row=2, column=1, sticky="w")
+        ttk.OptionMenu(self, self.page_key, self.page_key.get(), *PAGE_KEY_OPTIONS).grid(row=2, column=2)
+        ttk.Radiobutton(self, text="クリック右中央", variable=self.page_mode, value="click").grid(row=3, column=1, sticky="w")
+
+        self.status = ttk.Label(self, text="Status: idle")
+        self.status.grid(row=4, column=0, columnspan=3, sticky="w", pady=6)
+
+        btn_run = ttk.Button(self, text="ドライラン", command=self.on_dry_run)
+        btn_run.grid(row=5, column=0, pady=4)
+        btn_start = ttk.Button(self, text="自動キャプチャ開始", command=self.on_start)
+        btn_start.grid(row=5, column=1, pady=4)
+        btn_stop = ttk.Button(self, text="緊急停止", command=self.on_stop)
+        btn_stop.grid(row=5, column=2, pady=4)
+
+        export_btn = ttk.Button(self, text="PDFとして保存", command=self.on_export)
+        export_btn.grid(row=6, column=0, columnspan=3, pady=6)
+
+    # stub: these handlers will be refined later
+    def on_dry_run(self) -> None:
+        if not ensure_ready(self.rect_store.logical is not None):
+            return
+        try:
+            rect = self.rect_store.get_physical()
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("Range", str(exc)); return
+        ok = run_dry_run(self.project_dir, rect)
+        msg = "Dry-run OK" if ok else "Dry-run failed"
+        self.status.configure(text=msg)
+
+    def on_start(self) -> None:
+        if not ensure_ready(self.rect_store.logical is not None):
+            return
+        count = self.count_var.get()
+        wait = self.wait_var.get()
+        if count <= 0:
+            messagebox.showerror("Count", "枚数は1以上にしてください"); return
+        try:
+            rect = self.rect_store.get_physical()
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("Range", str(exc)); return
+
+        scale = detect_scale()
+        log_event(self.project_dir, "info", "Start capture", f"count={count}, wait={wait}, scale={scale.logical_to_physical}")
+
+        def page_action():
+            if self.page_mode.get() == "click":
+                # default right-center of rect
+                x = rect[0] + rect[2] - int(rect[2] * 0.1)
+                y = rect[1] + rect[3] // 2
+                click_point((x, y))
+            else:
+                send_key(self.page_key.get())
+
+        try:
+            def capture_func(r, dest):
+                import mss
+                from PIL import Image
+
+                monitor = {"top": r[1], "left": r[0], "width": r[2], "height": r[3]}
+                with mss.mss() as sct:
+                    shot = sct.grab(monitor)
+                    img = Image.frombytes("RGB", shot.size, shot.rgb)
+                    img.save(dest)
+
+            start_worker(
+                self.project_dir,
+                "page_%04d.png",
+                rect,
+                count,
+                wait,
+                page_action,
+                capture_func,
+                self.queue,
+                self.stop_flag,
+            )
+            self.status.configure(text=f"Capturing… (0 / {count})")
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("Start", str(exc))
+
+    def on_stop(self) -> None:
+        self.stop_flag.stop()
+        self.status.configure(text="Stopped")
+
+    def on_export(self) -> None:
+        messagebox.showinfo("PDF", "PDF export UI is not wired yet.")
+

@@ -5,26 +5,45 @@ implemented incrementally in gui/control_panel.py etc.
 """
 
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
+from pathlib import Path
+
+from gui.control_panel import ControlPanel
+from gui.range_selector import select_range
+from capture.rect_store import RectStore
+from utils.scale import detect_scale
 
 
 def create_root() -> tk.Tk:
     root = tk.Tk()
     root.title("Screenshot & PDF X")
-    root.geometry("900x600")
+    root.geometry("420x420")
     return root
 
 
 def main() -> None:
     root = create_root()
 
-    header = ttk.Label(root, text="GUI Auto Page Capture (prototype)", font=("Helvetica", 16))
+    header = ttk.Label(root, text="GUI Auto Page Capture", font=("Helvetica", 14))
     header.pack(pady=10)
 
-    status = ttk.Label(root, text="Status: idle")
-    status.pack(pady=5)
+    rect_store = RectStore()
+    project_dir = Path.cwd() / "_tmp_project"
+    project_dir.mkdir(exist_ok=True)
 
-    ttk.Label(root, text="Controls will be added in gui/control_panel.py").pack(pady=10)
+    def on_range():
+        try:
+            logical = select_range(root)
+            scale = detect_scale()
+            rect_store.set_logical(logical, scale)
+            messagebox.showinfo("範囲", f"保存しました: {logical}")
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("範囲", str(exc))
+
+    ttk.Button(root, text="キャプチャ範囲を指定", command=on_range).pack(pady=5)
+
+    panel = ControlPanel(root, project_dir, rect_store)
+    panel.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
     root.mainloop()
 
