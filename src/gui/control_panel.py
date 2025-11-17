@@ -13,7 +13,7 @@ from automation.page_turn import send_key, click_point
 from capture.worker import start_worker
 from capture.state import StopFlag
 from capture.dry_run import run_dry_run
-from capture.proc_capture import capture_image
+from capture.proc_capture import capture_rect
 from capture.guard_logic import CaptureGuards
 
 try:
