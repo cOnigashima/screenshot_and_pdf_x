@@ -145,7 +145,7 @@ class ControlPanel(ttk.Frame):
 
         self._persist_settings()
 
-        scale = detect_scale()
+        scale = self.rect_store.get_scale()
         log_event(self.project_dir, "info", "Start capture", f"count={count}, wait={wait}, scale={scale.logical_to_physical}")
 
         def page_action():
@@ -240,8 +240,10 @@ class ControlPanel(ttk.Frame):
             elif kind == "error":
                 _, idx, msg = item
                 self.status.configure(text=f"Error at {idx}: {msg}")
+                self.stop_flag.stop()
             elif kind == "done":
                 self.status.configure(text="Completed")
+                self.stop_flag.stop()
         # keep polling while running
         if not self.stop_flag.is_set():
             self.after(100, self.poll_queue)

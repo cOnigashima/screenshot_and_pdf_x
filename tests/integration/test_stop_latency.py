@@ -14,13 +14,16 @@ def test_stop_latency_under_half_second(tmp_path: Path):
     stop_flag = StopFlag()
     q = Queue()
 
-    # set stop just after the loop begins
-    def set_stop():
+    start = time.monotonic()
+
+    # trigger stop after 0.1s in another thread
+    import threading
+
+    def stopper():
+        time.sleep(0.1)
         stop_flag.stop()
 
-    stop_flag.stop = stop_flag.stop  # keep reference
-    start = time.monotonic()
-    stop_flag.stop()
+    threading.Thread(target=stopper, daemon=True).start()
 
     run_capture(
         project_dir=tmp_path,
@@ -35,4 +38,3 @@ def test_stop_latency_under_half_second(tmp_path: Path):
     )
     elapsed = time.monotonic() - start
     assert elapsed < 0.5
-
