@@ -31,7 +31,11 @@
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-[Gates determined based on constitution file]
+- Emergency stop UX is defined and testable (halts capture, page advance, timers immediately).
+- Progress visibility: plan shows how "capturing… (X / N)" is surfaced during runs.
+- Capture determinism: fixed crop coordinates, zero-padded sequential filenames, and dry-run on page 1 included.
+- Local-only storage and cleanup: temp project folder lifecycle + PDF export path documented; no network/DRM circumvention.
+- Unattended run safety: defaults for modest page count and delay are specified; user can override intentionally.
 
 ## Project Structure
 

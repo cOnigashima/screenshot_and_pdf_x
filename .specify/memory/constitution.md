@@ -1,50 +1,47 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+<!--
+Sync Impact Report
+- Version change: N/A → 1.0.0 (initial ratification)
+- Modified principles: new set defined (5)
+- Added sections: Additional Constraints; Development Workflow & Quality Gates
+- Removed sections: none
+- Templates requiring updates: .specify/templates/plan-template.md ✅ updated
+- Follow-up TODOs: none
+-->
+
+# Screenshot & PDF X Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. User-Directed Automation Only
+Automation runs solely from explicit UI actions in the app. No hidden hotkeys or background triggers. Always surface current state and provide an emergency stop that halts capture, page advance, and timers immediately.
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+### II. Deterministic Capture Pipeline
+Captures must be repeatable with the same inputs: fixed crop coordinates, sequential zero-padded filenames, and a one-to-one mapping between capture count and saved files. A dry-run on page 1 is required before unattended capture to validate range, naming, and storage path.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### III. GUI-First Control (Hotkey-Free)
+All critical operations—start, pause/stop, progress display, and PDF export—must be operable from the GUI panel without relying on global hotkeys. Keyboard simulation for page-turn is configurable but never the primary user control surface.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### IV. Reliability & Observability
+Each page capture records status (success/fail, timestamp, action taken). Progress is visible as “capturing… (X / N)” and failures are surfaced with guidance to retry or abort. No silent skips: a missing frame is an error, not success.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### V. Compliance, Privacy, and Locality
+The app must not attempt DRM circumvention or inject into target apps. All artifacts stay local: temporary project folders plus user-selected export location. Temporary data is cleaned when a project is finished or canceled.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+## Additional Constraints
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+- Target platform: desktop app (exact stack TBD) that can drive common book readers via keyboard or click simulation.
+- File outputs: PNG captures and a PDF assembled in chronological order using the captured images only.
+- Safety: Defaults favor shorter runs (e.g., 10 pages) and modest delays until the user confirms longer unattended sessions.
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+## Development Workflow & Quality Gates
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+- Pre-flight: implement a guided “Test capture on current page” that stores but then deletes a single frame to prove coordinates and naming.
+- Constitution Check must be documented in plans: include stop control, progress UI, and local-only storage decisions before Phase 0 proceeds.
+- Tests: at minimum, unit tests for the capture state machine and file-naming logic; integration smoke test that simulates two-page run with mock page-advance.
+- Review: Every change must confirm emergency stop responsiveness and that failures are surfaced to the user (no silent retries beyond a single configurable attempt).
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This constitution is the governing document for the project. Amendments require an explicit version bump, rationale, and date stamp. All specs, plans, and tasks must reference or satisfy the Constitution Check items. Compliance is verified during plan and review; deviations need written justification and temporary waivers with expiry.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2025-11-17 | **Last Amended**: 2025-11-17
