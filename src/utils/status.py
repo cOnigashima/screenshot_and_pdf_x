@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import tkinter as tk
 import time
-from typing import Optional
+from typing import Optional, List, Tuple
 
 
 def toast(root: tk.Misc, message: str, duration_ms: int = 2000, level: str = "info", max_width: int = 320) -> None:
@@ -29,6 +29,52 @@ def toast(root: tk.Misc, message: str, duration_ms: int = 2000, level: str = "in
     win.geometry(f"280x50+{x}+{y}")
 
     win.after(duration_ms, win.destroy)
+
+
+def filter_and_color_log(
+    content: str,
+    filt: str,
+    levels: Optional[List[str]] = None,
+    use_regex: bool = False,
+) -> Tuple[str, List[Tuple[int, str]]]:
+    """Filter lines and produce level/filt tags.
+
+    - filt: substring or regex (case-insensitive) if use_regex=True
+    - levels: list of levels to include (e.g., ["ERROR","WARNING"]). None=all.
+    Returns: (filtered_content, [(line_no, tag)]) where tag in {ERROR, WARNING, INFO, FILT}.
+    """
+    import re
+
+    filt_lower = (filt or "").lower().strip()
+    filt_re = re.compile(filt, re.IGNORECASE) if use_regex and filt_lower else None
+    want_levels = set(levels) if levels else {"ERROR", "WARNING", "INFO"}
+    tags: List[Tuple[int, str]] = []
+    out_lines: List[str] = []
+    for line in content.splitlines():
+        level_tag = None
+        if "[ERROR]" in line:
+            level_tag = "ERROR"
+        elif "[WARNING]" in line:
+            level_tag = "WARNING"
+        elif "[INFO]" in line:
+            level_tag = "INFO"
+        if level_tag and level_tag not in want_levels:
+            continue
+
+        include = True
+        if filt_lower:
+            if filt_re:
+                include = bool(filt_re.search(line))
+            else:
+                include = filt_lower in line.lower()
+        if include:
+            out_lines.append(line)
+            line_no = len(out_lines)
+            if level_tag:
+                tags.append((line_no, level_tag))
+            if filt_lower and ((filt_re and filt_re.search(line)) or (not filt_re and filt_lower in line.lower())):
+                tags.append((line_no, "FILT"))
+    return "\n".join(out_lines), tags
 
 
 def format_eta(elapsed: float, done: int, total: int) -> Optional[float]:
