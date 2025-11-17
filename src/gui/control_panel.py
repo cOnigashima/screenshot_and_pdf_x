@@ -23,7 +23,7 @@ from capture.rect_store import RectStore
 from gui.guards import ensure_ready
 from utils.logging import log_event
 from utils.scale import detect_scale
-from utils.status import build_status
+from utils.status import toast
 from storage.settings import load_settings, save_settings, Settings
 import pyautogui  # type: ignore
 
@@ -73,7 +73,7 @@ class ControlPanel(ttk.Frame):
         ttk.Label(self, text="※未入力なら右端中央をクリック").grid(row=6, column=0, columnspan=3, sticky="w")
 
         ttk.Checkbutton(self, text="サブプロセスキャプチャ(ハング防止)", variable=self.use_subprocess).grid(row=7, column=0, columnspan=3, sticky="w")
-        ttk.Label(self, text="キャプチャtimeout(秒)").grid(row=8, column=0, sticky="w")
+        ttk.Label(self, text="キャプチャtimeout(秒, 最小0.5)").grid(row=8, column=0, sticky="w")
         ttk.Entry(self, textvariable=self.capture_timeout, width=7).grid(row=8, column=1)
 
         self.status = ttk.Label(self, text="Status: idle")
@@ -225,7 +225,7 @@ class ControlPanel(ttk.Frame):
                 self.queue,
                 self.stop_flag,
                 use_subprocess=self.use_subprocess.get(),
-                capture_timeout=self.capture_timeout.get(),
+                capture_timeout=max(0.5, self.capture_timeout.get()),
             )
             self.status.configure(text=build_status("Capturing…", 0, count, self.capture_start_ts))
             self.poll_queue()
