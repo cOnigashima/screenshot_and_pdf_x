@@ -21,6 +21,7 @@ except Exception:  # noqa: BLE001
     ImageTk = None
 from capture.rect_store import RectStore
 from gui.guards import ensure_ready
+from gui.help import show_help
 from gui.export_dialog import ask_export_options
 from utils.logging import log_event
 from utils.scale import detect_scale
@@ -105,6 +106,7 @@ class ControlPanel(ttk.Frame):
         log_btn = ttk.Button(self, text="ログを表示", command=self.on_show_log)
         log_btn.grid(row=14, column=0, columnspan=3, pady=6)
         ttk.Checkbutton(self, text="ログ自動追従", variable=self.log_auto_follow).grid(row=15, column=0, columnspan=3, sticky="w")
+        ttk.Button(self, text="ヘルプ", command=lambda: show_help(self)).grid(row=16, column=0, columnspan=3, pady=4)
 
     def _persist_settings(self) -> None:
         self.settings = Settings(

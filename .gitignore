@@ -1,0 +1,16 @@
+.DS_Store
+__pycache__/
+.pytest_cache/
+.venv/
+*.pyc
+*.pyo
+*.swp
+*.swo
+.coverage
+coverage.xml
+htmlcov/
+dist/
+build/
+*.egg-info/
+*.log
+_tmp_project/
