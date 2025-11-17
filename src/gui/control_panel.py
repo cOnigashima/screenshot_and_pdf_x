@@ -80,6 +80,7 @@ class ControlPanel(ttk.Frame):
         ttk.Checkbutton(self, text="サブプロセスキャプチャ(ハング防止)", variable=self.use_subprocess).grid(row=7, column=0, columnspan=3, sticky="w")
         ttk.Label(self, text="キャプチャtimeout(秒, 最小0.5)").grid(row=8, column=0, sticky="w")
         ttk.Entry(self, textvariable=self.capture_timeout, width=7).grid(row=8, column=1)
+        ttk.Label(self, text="Timeoutを超えたらエラーにして停止します").grid(row=9, column=0, columnspan=3, sticky="w")
 
         self.status = ttk.Label(self, text="Status: idle")
         self.status.grid(row=9, column=0, columnspan=3, sticky="w", pady=6)
@@ -243,6 +244,7 @@ class ControlPanel(ttk.Frame):
     def on_stop(self) -> None:
         self.stop_flag.stop()
         self.status.configure(text="Stopped")
+        self.export_btn.state(["!disabled"])
         toast(self, "停止しました", level="warning")
 
     def on_export(self) -> None:
@@ -348,11 +350,13 @@ class ControlPanel(ttk.Frame):
                 _, idx, msg = item
                 self.status.configure(text=f"Error at {idx}: {msg}")
                 self.stop_flag.stop()
+                self.export_btn.state(["!disabled"])
                 toast(self, f"Error at {idx}: {msg}", level="error", duration_ms=2500)
             elif kind == "done":
                 total = self.count_var.get()
                 self.status.configure(text=f"Completed ({total} files)")
                 self.stop_flag.stop()
+                self.export_btn.state(["!disabled"])
                 toast(self, f"完了 {total} 枚", level="info", duration_ms=1800)
         # keep polling while running
         if not self.stop_flag.is_set():

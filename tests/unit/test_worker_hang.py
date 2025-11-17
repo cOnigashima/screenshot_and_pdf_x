@@ -25,9 +25,9 @@ def test_worker_reports_hang(tmp_path: Path):
         capture_func_proc=None,
         on_progress=q,
         stop_flag=stop,
-        use_subprocess=False,
+        use_subprocess=False, capture_timeout=0.3,
     )
     while not q.empty():
         events.append(q.get())
-    assert any(evt[0] == "error" and "hang" in evt[2] for evt in events)
+    assert ("error", 1, "Capture thread hung") in events
 

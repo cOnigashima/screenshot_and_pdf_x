@@ -11,7 +11,9 @@ from utils.permissions import all_required_permissions, open_system_settings_pri
 def ensure_ready(range_set: bool) -> bool:
     perm = all_required_permissions()
     if not perm.granted:
-        res = messagebox.askyesno("Permission", f"{perm.message}\n\nSystem Settings を開きますか？")
+        detail = perm.detail or ""
+        action = perm.next_action or "System Settings を開きますか？"
+        res = messagebox.askyesno("Permission", f"{perm.message}\n{detail}\n\n{action}")
         if res:
             open_system_settings_privacy("screen")
             open_system_settings_privacy("accessibility")
