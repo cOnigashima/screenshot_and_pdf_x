@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
+import time
 from pathlib import Path
 from queue import Queue
 from typing import Callable
@@ -22,6 +23,7 @@ from capture.rect_store import RectStore
 from gui.guards import ensure_ready
 from utils.logging import log_event
 from utils.scale import detect_scale
+from utils.status import build_status
 from storage.settings import load_settings, save_settings, Settings
 import pyautogui  # type: ignore
 
@@ -36,6 +38,7 @@ class ControlPanel(ttk.Frame):
         self.rect_store = rect_store
         self.stop_flag = StopFlag()
         self.queue: Queue = Queue()
+        self.capture_start_ts: float | None = None
 
         self.settings = load_settings(project_dir)
         self.count_var = tk.IntVar(value=self.settings.capture_count)
@@ -45,6 +48,8 @@ class ControlPanel(ttk.Frame):
         self.focus_restore = tk.BooleanVar(value=self.settings.focus_restore)
         self.click_x = tk.IntVar(value=self.settings.click_x)
         self.click_y = tk.IntVar(value=self.settings.click_y)
+        self.use_subprocess = tk.BooleanVar(value=True)
+        self.capture_timeout = tk.DoubleVar(value=2.0)
 
         self.build_ui()
 
@@ -67,21 +72,25 @@ class ControlPanel(ttk.Frame):
         ttk.Entry(self, textvariable=self.click_y, width=7).grid(row=5, column=2)
         ttk.Label(self, text="※未入力なら右端中央をクリック").grid(row=6, column=0, columnspan=3, sticky="w")
 
+        ttk.Checkbutton(self, text="サブプロセスキャプチャ(ハング防止)", variable=self.use_subprocess).grid(row=7, column=0, columnspan=3, sticky="w")
+        ttk.Label(self, text="キャプチャtimeout(秒)").grid(row=8, column=0, sticky="w")
+        ttk.Entry(self, textvariable=self.capture_timeout, width=7).grid(row=8, column=1)
+
         self.status = ttk.Label(self, text="Status: idle")
-        self.status.grid(row=7, column=0, columnspan=3, sticky="w", pady=6)
+        self.status.grid(row=9, column=0, columnspan=3, sticky="w", pady=6)
 
         btn_run = ttk.Button(self, text="ドライラン", command=self.on_dry_run)
-        btn_run.grid(row=8, column=0, pady=4)
+        btn_run.grid(row=10, column=0, pady=4)
         btn_start = ttk.Button(self, text="自動キャプチャ開始", command=self.on_start)
-        btn_start.grid(row=8, column=1, pady=4)
+        btn_start.grid(row=10, column=1, pady=4)
         btn_stop = ttk.Button(self, text="緊急停止", command=self.on_stop)
-        btn_stop.grid(row=8, column=2, pady=4)
+        btn_stop.grid(row=10, column=2, pady=4)
 
         export_btn = ttk.Button(self, text="PDFとして保存", command=self.on_export)
-        export_btn.grid(row=9, column=0, columnspan=3, pady=6)
+        export_btn.grid(row=11, column=0, columnspan=3, pady=6)
 
         log_btn = ttk.Button(self, text="ログを表示", command=self.on_show_log)
-        log_btn.grid(row=10, column=0, columnspan=3, pady=6)
+        log_btn.grid(row=12, column=0, columnspan=3, pady=6)
 
     def _persist_settings(self) -> None:
         self.settings = Settings(
@@ -92,6 +101,8 @@ class ControlPanel(ttk.Frame):
             click_x=self.click_x.get(),
             click_y=self.click_y.get(),
             focus_restore=self.focus_restore.get(),
+            use_subprocess=self.use_subprocess.get(),
+            capture_timeout=self.capture_timeout.get(),
         )
         save_settings(self.project_dir, self.settings)
 
@@ -161,6 +172,7 @@ class ControlPanel(ttk.Frame):
             self.rect_store.logical = None
             return
         log_event(self.project_dir, "info", "Start capture", f"count={count}, wait={wait}, scale={scale.logical_to_physical}")
+        self.capture_start_ts = time.monotonic()
 
         def page_action():
             if self.page_mode.get() == "click":
@@ -212,10 +224,10 @@ class ControlPanel(ttk.Frame):
                 capture_func_proc,
                 self.queue,
                 self.stop_flag,
-                use_subprocess=True,
-                capture_timeout=2.0,
+                use_subprocess=self.use_subprocess.get(),
+                capture_timeout=self.capture_timeout.get(),
             )
-            self.status.configure(text=f"Capturing… (0 / {count})")
+            self.status.configure(text=build_status("Capturing…", 0, count, self.capture_start_ts))
             self.poll_queue()
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Start", str(exc))
@@ -272,11 +284,21 @@ class ControlPanel(ttk.Frame):
                     txt.tag_add("WARNING", f"{line_idx}.0", f"{line_idx}.end")
             txt.configure(state="disabled")
 
-        load_log()
         btn_frame = ttk.Frame(win)
         btn_frame.pack(fill=tk.X, pady=4)
         ttk.Button(btn_frame, text="更新", command=load_log).pack(side=tk.LEFT, padx=4)
+        ttk.Button(btn_frame, text="Copy", command=lambda: self._copy_to_clipboard(txt)).pack(side=tk.LEFT, padx=4)
         ttk.Button(btn_frame, text="閉じる", command=win.destroy).pack(side=tk.RIGHT, padx=4)
+
+        load_log()
+
+    def _copy_to_clipboard(self, widget: tk.Text) -> None:
+        try:
+            text = widget.get("1.0", tk.END)
+            self.clipboard_clear()
+            self.clipboard_append(text)
+        except Exception:
+            pass
 
     def poll_queue(self) -> None:
         while not self.queue.empty():
@@ -284,13 +306,15 @@ class ControlPanel(ttk.Frame):
             kind = item[0]
             if kind == "progress":
                 _, idx = item
-                self.status.configure(text=f"Capturing… ({idx} done)")
+                total = self.count_var.get()
+                self.status.configure(text=build_status("Capturing…", idx, total, self.capture_start_ts))
             elif kind == "error":
                 _, idx, msg = item
                 self.status.configure(text=f"Error at {idx}: {msg}")
                 self.stop_flag.stop()
             elif kind == "done":
-                self.status.configure(text="Completed")
+                total = self.count_var.get()
+                self.status.configure(text=f"Completed ({total} files)")
                 self.stop_flag.stop()
         # keep polling while running
         if not self.stop_flag.is_set():

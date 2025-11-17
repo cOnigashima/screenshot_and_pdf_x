@@ -17,6 +17,8 @@ class Settings:
     click_x: int = 0
     click_y: int = 0
     focus_restore: bool = False
+    use_subprocess: bool = True
+    capture_timeout: float = 2.0
 
 
 def settings_path(project_dir: Path) -> Path:
@@ -40,4 +42,3 @@ def save_settings(project_dir: Path, settings: Settings) -> None:
         path.write_text(json.dumps(asdict(settings), ensure_ascii=False, indent=2))
     except Exception:
         pass
-

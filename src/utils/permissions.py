@@ -17,6 +17,7 @@ class PermissionResult:
     granted: bool
     message: str = ""
     detail: Optional[str] = None
+    next_action: Optional[str] = None  # short guidance for UI
 
 
 def check_screen_recording() -> PermissionResult:
@@ -30,7 +31,12 @@ def check_screen_recording() -> PermissionResult:
         ok = Quartz.CGPreflightScreenCaptureAccess()  # returns bool
         if ok:
             return PermissionResult(True, "Screen Recording permitted")
-        return PermissionResult(False, "Screen Recording permission missing", detail="Grant in System Settings > Privacy & Security > Screen Recording")
+        return PermissionResult(
+            False,
+            "Screen Recording permission missing",
+            detail="System Settings > Privacy & Security > Screen Recording で許可してください",
+            next_action="Open screen recording settings",
+        )
     except Exception:
         return PermissionResult(False, "Cannot verify Screen Recording permission", detail="Quartz not available")
 
@@ -74,7 +80,12 @@ def check_accessibility() -> PermissionResult:
         ok = Quartz.AXIsProcessTrusted()
         if ok:
             return PermissionResult(True, "Accessibility permitted")
-        return PermissionResult(False, "Accessibility permission missing", detail="Grant in System Settings > Privacy & Security > Accessibility")
+        return PermissionResult(
+            False,
+            "Accessibility permission missing",
+            detail="System Settings > Privacy & Security > Accessibility でこのアプリを許可してください",
+            next_action="Open accessibility settings",
+        )
     except Exception:
         return PermissionResult(False, "Cannot verify Accessibility permission", detail="Quartz not available")
 
