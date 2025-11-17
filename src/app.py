@@ -12,6 +12,7 @@ from gui.control_panel import ControlPanel
 from gui.range_selector import select_range
 from capture.rect_store import RectStore
 from utils.scale import detect_scale
+from utils.error_hook import install_global_error_hook
 
 
 def create_root() -> tk.Tk:
@@ -30,6 +31,8 @@ def main() -> None:
     rect_store = RectStore()
     project_dir = Path.cwd() / "_tmp_project"
     project_dir.mkdir(exist_ok=True)
+
+    install_global_error_hook(project_dir)
 
     def on_range():
         try:
