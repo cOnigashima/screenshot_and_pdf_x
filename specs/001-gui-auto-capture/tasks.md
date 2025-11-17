@@ -15,6 +15,7 @@
 - [ ] T012 Build project/temp-dir manager with create/cleanup in `src/storage/projects.py` using `Project` model snapshot.
 - [ ] T013 Implement filename generator with zero-padding and collision check in `src/capture/naming.py`.
 - [ ] T014 Create logging helper that writes per-project log file and in-memory status in `src/utils/logging.py`.
+- [ ] T015 Document coordinate system contract (Tk logical coords input; stored physical coords; GUI shows logical) in `docs/coords.md` referenced by range selector and automation.
 
 ## Phase 3: User Story 2 - キャプチャ範囲の正確指定 (Priority: P2)
 - [ ] T020 Build range-selection GUI flow (drag overlay) and persist crop rect (logical coords) in `src/gui/range_selector.py`.
@@ -22,6 +23,7 @@
 - [ ] T022 Implement dry-run capture: grab 1 frame with `mss`, preview in GUI, then delete temp file; write status to log in `src/capture/dry_run.py`.
 - [ ] T023 Block auto-capture start when range unset or permissions fail; show actionable dialog in `src/gui/guards.py`.
 - [ ] T024 [P] Unit tests: range save/restore + scale conversion + dry-run deletes file (`tests/unit/test_range_and_dryrun.py`).
+- [ ] T025 Add guard that dry-run requires T010/T011 success; handle black frame heuristics (e.g., two consecutive black + no pixel change) before blame on permission.
 
 ## Phase 4: User Story 1 - ワンクリック自動連写 (Priority: P1)
 - [ ] T030 Implement capture worker (thread or concurrent.futures) processing steps: capture -> save -> page-turn -> wait; mainloop updates via queue in `src/capture/worker.py`.
@@ -34,6 +36,8 @@
 - [ ] T037 Add focus-restore option (safe click on rect center or user-specified) before page-turn; include toggle in GUI and respect in worker `src/automation/page_turn.py`.
 - [ ] T038 Unit test: capture state machine stop latency and transitions (<0.5s) in `tests/unit/test_capture_state.py`.
 - [ ] T039 Unit test: filename generator and zero-padding collision handling in `tests/unit/test_naming.py`.
+- [ ] T040 Add stop-latency measurement in integration (mock clock) to ensure <0.5s under normal step duration (`tests/integration/test_stop_latency.py`).
+- [ ] T041 Add DRM/black-frame heuristic in duplicate_guard: treat single black frame as inconclusive; require repeated identical black frames + permission fail to abort.
 
 
 ## Phase 5: User Story 3 - プロジェクト保存とPDF化 (Priority: P3)
