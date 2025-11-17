@@ -30,6 +30,11 @@
 - [ ] T033 Add progress/status model and emergency stop handling (<0.5s) in `src/capture/state.py`.
 - [ ] T034 Detect duplicate frame (hash compare vs previous) and prompt retry/stop in `src/capture/duplicate_guard.py`.
 - [ ] T035 Integration test: simulate two-page run with mocked pyautogui/mss, ensure filenames `page_0001.png`, `page_0002.png` and stop works (`tests/integration/test_two_page_run.py`).
+- [ ] T036 Add user-configurable click target UI (default right-center) and persistence; validate coordinates after HiDPI conversion in `src/gui/control_panel.py`.
+- [ ] T037 Add focus-restore option (safe click on rect center or user-specified) before page-turn; include toggle in GUI and respect in worker `src/automation/page_turn.py`.
+- [ ] T038 Unit test: capture state machine stop latency and transitions (<0.5s) in `tests/unit/test_capture_state.py`.
+- [ ] T039 Unit test: filename generator and zero-padding collision handling in `tests/unit/test_naming.py`.
+
 
 ## Phase 5: User Story 3 - プロジェクト保存とPDF化 (Priority: P3)
 - [ ] T040 Implement PDF export service using `fpdf2`, consuming ordered PNGs, in `src/storage/pdf_export.py`.
