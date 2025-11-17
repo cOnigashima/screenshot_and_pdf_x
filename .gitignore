@@ -14,3 +14,4 @@ build/
 *.egg-info/
 *.log
 _tmp_project/
+.venv/
