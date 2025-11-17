@@ -177,7 +177,7 @@ class ControlPanel(ttk.Frame):
                 send_key(self.page_key.get())
 
         try:
-            def capture_func(r, dest, stop_flag):
+            def capture_func_thread(r, dest, stop_flag):
                 import mss
                 from PIL import Image
 
@@ -190,6 +190,16 @@ class ControlPanel(ttk.Frame):
                     if stop_flag.is_set():
                         return
                     img.save(dest)
+            
+            def capture_func_proc(r, dest):
+                import mss
+                from PIL import Image
+
+                monitor = {"top": r[1], "left": r[0], "width": r[2], "height": r[3]}
+                with mss.mss() as sct:
+                    shot = sct.grab(monitor)
+                    img = Image.frombytes("RGB", shot.size, shot.rgb)
+                    img.save(dest)
 
             start_worker(
                 self.project_dir,
@@ -198,9 +208,12 @@ class ControlPanel(ttk.Frame):
                 count,
                 wait,
                 page_action,
-                capture_func,
+                capture_func_thread,
+                capture_func_proc,
                 self.queue,
                 self.stop_flag,
+                use_subprocess=True,
+                capture_timeout=2.0,
             )
             self.status.configure(text=f"Capturing… (0 / {count})")
             self.poll_queue()

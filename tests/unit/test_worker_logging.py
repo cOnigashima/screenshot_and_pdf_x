@@ -31,10 +31,12 @@ def test_run_capture_emits_progress_and_logs(tmp_path: Path) -> None:
         count=2,
         wait_seconds=0.0,
         page_advance=page_advance,
-        capture_func=capture,
+        capture_func_thread=capture,
+        capture_func_proc=None,
         on_progress=q,
         stop_flag=stop_flag,
         log=log_stub,
+        use_subprocess=False,
     )
 
     events = []

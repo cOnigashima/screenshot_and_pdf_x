@@ -6,7 +6,7 @@ import threading
 import time
 from queue import Queue
 from pathlib import Path
-from typing import Callable, Tuple
+from typing import Callable, Tuple, Optional
 
 from capture.naming import next_filename
 from capture.state import StopFlag
@@ -23,14 +23,19 @@ def run_capture(
     count: int,
     wait_seconds: float,
     page_advance: Callable[[], None],
-    capture_func: Callable[[Rect, Path, StopFlag], None],
+    capture_func_thread: Callable[[Rect, Path, StopFlag], None],
+    capture_func_proc: Optional[Callable[[Rect, Path], None]] = None,
     on_progress: Queue,
     stop_flag: StopFlag,
     log=log_event,
+    use_subprocess: bool = False,
+    capture_timeout: float = 2.0,
 ) -> None:
-    """Basic capture loop. capture_func should perform screenshot to dest path.
+    """Capture loop.
 
-    capture_func receives stop_flag and should check it to remain responsive.
+    capture_func_thread receives stop_flag and should check it to remain responsive.
+    When use_subprocess is True and capture_func_proc is provided, each capture is
+    executed in a subprocess with a timeout to avoid hangs.
     """
 
     log(project_dir, "info", "Capture run started", f"count={count}, wait={wait_seconds}")
@@ -42,20 +47,32 @@ def run_capture(
         dest = next_filename(project_dir, output_pattern, idx)
         log(project_dir, "debug", "Capturing frame", f"seq={idx}, dest={dest.name}")
         try:
-            cap_thread = threading.Thread(target=capture_func, args=(rect, dest, stop_flag), daemon=True)
-            cap_thread.start()
-            # cooperative wait with stop responsiveness
-            while cap_thread.is_alive():
-                if stop_flag.wait(0.05):
-                    log(project_dir, "info", "Stopped during capture", f"seq={idx}")
+            if use_subprocess and capture_func_proc is not None:
+                proc = multiprocessing.Process(target=capture_func_proc, args=(rect, dest))
+                proc.start()
+                proc.join(capture_timeout)
+                if proc.is_alive():
+                    log(project_dir, "error", "Capture process timeout", f"seq={idx}")
+                    proc.terminate()
+                    proc.join()
+                    on_progress.put(("error", idx, "Capture timeout"))
+                    stop_flag.stop()
                     break
-            # ensure worker finishes (bounded join)
-            cap_thread.join(timeout=0.5)
-            if cap_thread.is_alive():
-                log(project_dir, "warning", "Capture thread did not exit promptly", f"seq={idx}")
-                on_progress.put(("error", idx, "Capture thread hang"))
-                stop_flag.stop()
-                break
+            else:
+                cap_thread = threading.Thread(target=capture_func_thread, args=(rect, dest, stop_flag), daemon=True)
+                cap_thread.start()
+                # cooperative wait with stop responsiveness
+                while cap_thread.is_alive():
+                    if stop_flag.wait(0.05):
+                        log(project_dir, "info", "Stopped during capture", f"seq={idx}")
+                        break
+                # ensure worker finishes (bounded join)
+                cap_thread.join(timeout=0.5)
+                if cap_thread.is_alive():
+                    log(project_dir, "warning", "Capture thread did not exit promptly", f"seq={idx}")
+                    on_progress.put(("error", idx, "Capture thread hang"))
+                    stop_flag.stop()
+                    break
             if stop_flag.is_set():
                 break
             on_progress.put(("progress", idx))

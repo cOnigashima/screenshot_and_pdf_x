@@ -39,9 +39,11 @@ def test_stop_latency_under_half_second(tmp_path: Path):
         count=5,
         wait_seconds=1.0,
         page_advance=lambda: None,
-        capture_func=dummy_capture,
+        capture_func_thread=dummy_capture,
+        capture_func_proc=None,
         on_progress=q,
         stop_flag=stop_flag,
+        use_subprocess=False,
     )
     elapsed = time.monotonic() - start
     assert elapsed < 0.5
