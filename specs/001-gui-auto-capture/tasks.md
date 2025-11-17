@@ -24,6 +24,7 @@
 - [ ] T023 Block auto-capture start when range unset or permissions fail; show actionable dialog in `src/gui/guards.py`.
 - [ ] T024 [P] Unit tests: range save/restore + scale conversion + dry-run deletes file (`tests/unit/test_range_and_dryrun.py`).
 - [ ] T025 Add guard that dry-run requires T010/T011 success; handle black frame heuristics (e.g., two consecutive black + no pixel change) before blame on permission.
+- [ ] T026 macOS only: when permission missing, open System Settings (Screen Recording/Accessibility) or present direct instructions; log result in permission_state.
 
 ## Phase 4: User Story 1 - ワンクリック自動連写 (Priority: P1)
 - [ ] T030 Implement capture worker (thread or concurrent.futures) processing steps: capture -> save -> page-turn -> wait; mainloop updates via queue in `src/capture/worker.py`.
@@ -47,6 +48,7 @@
 - [ ] T043 Cleanup temp project dir on completion/cancel keeping final PDF in `src/storage/cleanup.py`.
 - [ ] T044 Unit test: export ordering & optional JPEG mode (`tests/unit/test_pdf_export.py`).
 - [ ] T047 Performance test: PDF export for 50 PNGs completes <60s (aligned with SC-004) using representative images (`tests/integration/test_pdf_perf.py`).
+
 
 ## Phase 6: Polish & Cross-Cutting
 - [ ] T050 Add quickstart/help overlay including macOS権限手順とフォーカス注意を表示 in `src/gui/help.py`.
