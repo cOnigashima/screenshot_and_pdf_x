@@ -36,8 +36,8 @@
 - [ ] T037 Add focus-restore option (safe click on rect center or user-specified) before page-turn; include toggle in GUI and respect in worker `src/automation/page_turn.py`.
 - [ ] T038 Unit test: capture state machine stop latency and transitions (<0.5s) in `tests/unit/test_capture_state.py`.
 - [ ] T039 Unit test: filename generator and zero-padding collision handling in `tests/unit/test_naming.py`.
-- [ ] T040 Add stop-latency measurement in integration (mock clock) to ensure <0.5s under normal step duration (`tests/integration/test_stop_latency.py`).
-- [ ] T041 Add DRM/black-frame heuristic in duplicate_guard: treat single black frame as inconclusive; require repeated identical black frames + permission fail to abort.
+- [ ] T045 Add stop-latency measurement in integration (mock clock) to ensure <0.5s under normal step duration (`tests/integration/test_stop_latency.py`).
+- [ ] T046 Add DRM/black-frame heuristic in duplicate_guard: treat single black frame as inconclusive; require repeated identical black frames + permission fail to abort.
 
 
 ## Phase 5: User Story 3 - プロジェクト保存とPDF化 (Priority: P3)
@@ -46,6 +46,7 @@
 - [ ] T042 Wire GUI “PDFとして保存” dialog and disable when capture incomplete in `src/gui/export_dialog.py`.
 - [ ] T043 Cleanup temp project dir on completion/cancel keeping final PDF in `src/storage/cleanup.py`.
 - [ ] T044 Unit test: export ordering & optional JPEG mode (`tests/unit/test_pdf_export.py`).
+- [ ] T047 Performance test: PDF export for 50 PNGs completes <60s (aligned with SC-004) using representative images (`tests/integration/test_pdf_perf.py`).
 
 ## Phase 6: Polish & Cross-Cutting
 - [ ] T050 Add quickstart/help overlay including macOS権限手順とフォーカス注意を表示 in `src/gui/help.py`.
@@ -54,4 +55,6 @@
 
 ## Dependencies & Execution Order
 - Setup → Foundational → Story 2 (range & dry-run) → Story 1 (auto capture) → Story 3 (PDF) → Polish.
-- Tests T024, T035, T044 should run after their respective implementations.
+- Story 2 tasks (T020–T025) block on T010/T011 completion.
+- Auto-capture start is blocked on dry-run/perm gate (T023/T025) before Phase 4 execution.
+- Tests T024, T035, T044, T045, T047 should run after their respective implementations.
