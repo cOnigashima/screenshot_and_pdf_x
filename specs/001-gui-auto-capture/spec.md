@@ -3,7 +3,8 @@
 **Feature Branch**: `001-gui-auto-capture`  
 **Created**: 2025-11-17  
 **Status**: Draft  
-**Input**: User description: "GUIパネルで設定・開始し、指定範囲を連続キャプチャ→PNG保存→PDF結合まで自動化（ページ送りはキー/クリック指定、待機時間設定、進捗表示と緊急停止付き）"
+**Input**: User description: "GUIパネルで設定・開始し、指定範囲を連続キャプチャ→PNG保存→PDF結合まで自動化（ページ送りはキー/クリック指定、待機時間設定、進捗表示と緊急停止付き）"  
+**Supported Platforms**: macOS 12+ / Windows 10+
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -82,6 +83,7 @@
 - **FR-016**: 開始時に対象リーダーへフォーカスを戻す手段（例: 範囲中央の安全クリックまたはユーザ注意喚起）を提供する。
 - **FR-017**: HiDPI/Retina・Windowsスケーリングに対応し、取得したドラッグ座標を実ピクセルへ変換してキャプチャ/クリックに用いる。
 - **FR-018**: 権限チェックとドライランが成功するまで本番自動キャプチャを開始できないようゲートする。
+- **FR-019**: PDF出力時に省サイズモードを任意選択できる（キャプチャ画像をJPEG圧縮してからPDF化、品質設定をGUIで指定）。デフォルトは非圧縮PNG。
 
 ### Key Entities *(include if feature involves data)*
 

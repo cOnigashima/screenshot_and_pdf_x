@@ -13,7 +13,7 @@ Build a desktop GUI tool that lets users set a capture region, run a dry-run, th
 **Primary Dependencies**: Tkinter (std GUI), pyautogui (key/click), mss (region screenshot), Pillow (image ops), fpdf2 (PDF merge)  
 **Storage**: Local filesystem only; per-project temp directory + user-chosen PDF output path  
 **Testing**: pytest with monkeypatch/mocking for pyautogui/mss; headless-friendly where possible; verify UI loop non-blocking and emergency stop latency  
-**Target Platform**: Desktop (macOS/Windows; X11-compatible)  
+**Target Platform**: Desktop (macOS 12+ / Windows 10+; X11-compatible)  
 **Project Type**: single  
 **Performance Goals**: 50 captures with 2s wait completes < 2.5 minutes; PDF build for 50 PNGs < 60s  
 **Constraints**: No DRM circumvention; no network; GUI-first control; deterministic naming; emergency stop responsiveness <0.5s; macOS requires Screen Recording + Accessibility permissions  
@@ -30,6 +30,7 @@ Build a desktop GUI tool that lets users set a capture region, run a dry-run, th
 - Unattended safety defaults: prefill count=10, wait=2.0s; warn when count>50 or wait<0.5s; require explicit confirm.
 - Non-blocking UI: capture loop runs via `after` or worker thread with UI updates marshalled to the main thread; stop must respond <0.5s.
 - macOS permissions: detect/guide when Screen Recording or Accessibility permission is missing; halt with clear message instead of black captures.
+- HiDPI: measure display scale and convert crop/targets to physical pixels; PDF export offers optional size-reduction (JPEG) mode.
 
 ## Project Structure
 

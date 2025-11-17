@@ -20,5 +20,4 @@
 - DPI/Retina scaling ⇒ measure scale factor once (e.g., Quartz displayScale or Windows GetScaleFactor), convert crop/targets; avoid “document only” mitigation.
 
 ## Open Questions (track in tasks)
-- Minimum macOS version support? (assume 12+ unless stated).
-- Provide JPEG export option to shrink PDF? (nice-to-have, not blocking).
+- Provide JPEG export option to shrink PDF? → 決定: 省サイズモードを任意選択で入れる（品質指定）。
