@@ -310,17 +310,8 @@ class ControlPanel(QWidget):
 
     def on_export(self) -> None:
         """Export captured images to PDF."""
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "PDFとして保存",
-            "",
-            "PDF Files (*.pdf)"
-        )
+        from gui.export_dialog_qt import ask_export_options
 
-        if not path:
-            return
-
-        pdf_path = Path(path)
         images = sorted(self.project_dir.glob("page_*.png"))
 
         if not images:
@@ -328,15 +319,11 @@ class ControlPanel(QWidget):
             toast(self, "PNGがありません", level="warning")
             return
 
-        reply = QMessageBox.question(
-            self,
-            "PDF",
-            "省サイズモード(JPEG変換)を使用しますか？",
-            QMessageBox.Yes | QMessageBox.No
-        )
+        # Ask for export options (path + quality)
+        pdf_path, quality = ask_export_options(self, self.project_dir)
 
-        use_jpeg = (reply == QMessageBox.Yes)
-        quality = 90 if use_jpeg else None
+        if not pdf_path:
+            return
 
         try:
             from storage.pdf_export import export_pdf

@@ -44,10 +44,20 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(central_widget)
         layout.setContentsMargins(10, 10, 10, 10)
 
-        # Header
+        # Header with help button
+        header_layout = QHBoxLayout()
+
         header = QLabel("GUI Auto Page Capture")
         header.setStyleSheet("font-size: 16px; font-weight: bold;")
-        layout.addWidget(header)
+        header_layout.addWidget(header)
+
+        header_layout.addStretch()
+
+        help_button = QPushButton("ヘルプ")
+        help_button.clicked.connect(self.on_help)
+        header_layout.addWidget(help_button)
+
+        layout.addLayout(header_layout)
 
         # Range selection section (placeholder for Stage 3)
         range_group = QGroupBox("Step 1: キャプチャ範囲を指定")
@@ -95,6 +105,11 @@ class MainWindow(QMainWindow):
         except RuntimeError as e:
             # Cancelled
             QMessageBox.information(self, "範囲選択", str(e))
+
+    def on_help(self) -> None:
+        """Show help dialog."""
+        from gui.help_qt import show_help
+        show_help(self)
 
 
 def main():
