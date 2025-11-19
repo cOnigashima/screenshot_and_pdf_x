@@ -8,7 +8,7 @@ pytest-qt automatically provides:
 import pytest
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def qapp_args():
     """Override QApplication arguments for headless testing."""
     return []
