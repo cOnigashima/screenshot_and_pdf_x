@@ -59,3 +59,62 @@ def test_stop_flag_qt_reset():
 
     stop_flag.reset()
     assert not stop_flag.is_set()
+
+
+def test_stop_flag_qt_wait():
+    """Test wait() method (worker compatibility)."""
+    stop_flag = StopFlagQt()
+
+    # Wait should timeout and return False
+    import time
+    start = time.monotonic()
+    result = stop_flag.wait(0.1)
+    elapsed = time.monotonic() - start
+
+    assert result is False  # Timeout
+    assert 0.08 < elapsed < 0.15  # Approximately 0.1s
+
+    # Now set the flag
+    stop_flag.stop()
+
+    # Wait should return immediately with True
+    start = time.monotonic()
+    result = stop_flag.wait(1.0)
+    elapsed = time.monotonic() - start
+
+    assert result is True  # Stopped
+    assert elapsed < 0.05  # Immediate return
+
+
+def test_stop_flag_qt_wait_during_wait():
+    """Test that stop() interrupts wait()."""
+    import threading
+    import time
+
+    stop_flag = StopFlagQt()
+
+    # Track when wait() returns
+    wait_returned = []
+
+    def waiter():
+        start = time.monotonic()
+        result = stop_flag.wait(2.0)  # Long wait
+        elapsed = time.monotonic() - start
+        wait_returned.append((result, elapsed))
+
+    # Start waiter thread
+    thread = threading.Thread(target=waiter)
+    thread.start()
+
+    # Stop after 0.2s
+    time.sleep(0.2)
+    stop_flag.stop()
+
+    # Wait for thread
+    thread.join(timeout=1.0)
+
+    # Should have returned early
+    assert len(wait_returned) == 1
+    result, elapsed = wait_returned[0]
+    assert result is True  # Stopped
+    assert 0.15 < elapsed < 0.5  # Early return (not full 2.0s)
