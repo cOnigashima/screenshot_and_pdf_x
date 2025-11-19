@@ -1,6 +1,12 @@
+import sys
 import time
 from pathlib import Path
 from queue import Queue
+
+# Add src to path
+src_path = Path(__file__).parent.parent.parent / "src"
+if str(src_path) not in sys.path:
+    sys.path.insert(0, str(src_path))
 
 from capture.worker import run_capture
 from capture.state import StopFlag

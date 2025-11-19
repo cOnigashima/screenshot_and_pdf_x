@@ -6,8 +6,10 @@ Windows/Linux typically do not require explicit consent for these actions.
 
 from __future__ import annotations
 
+import ctypes
 import platform
 import subprocess
+from ctypes import util as ctypes_util
 from dataclasses import dataclass
 from typing import Optional
 
@@ -20,37 +22,104 @@ class PermissionResult:
     next_action: Optional[str] = None  # short guidance for UI
 
 
+def _import_quartz():
+    try:
+        import Quartz  # type: ignore
+
+        return Quartz
+    except Exception:
+        return None
+
+
+def _load_application_services():
+    path = ctypes_util.find_library("ApplicationServices")
+    if not path:
+        return None
+    try:
+        return ctypes.cdll.LoadLibrary(path)
+    except OSError:
+        return None
+
+
+def _screen_recording_allowed_via_ctypes() -> Optional[bool]:
+    lib = _load_application_services()
+    if not lib:
+        return None
+    try:
+        func = lib.CGPreflightScreenCaptureAccess
+    except AttributeError:
+        return None
+    func.restype = ctypes.c_bool
+    func.argtypes = []
+    try:
+        return bool(func())
+    except Exception:
+        return None
+
+
 def check_screen_recording() -> PermissionResult:
     system = platform.system()
     if system != "Darwin":
         return PermissionResult(granted=True, message="Not required on this OS")
-    # macOS best-effort: real check would use CGPreflightScreenCaptureAccess
-    try:
-        import Quartz  # type: ignore
 
-        ok = Quartz.CGPreflightScreenCaptureAccess()  # returns bool
-        if ok:
-            return PermissionResult(True, "Screen Recording permitted")
+    quartz = _import_quartz()
+    if quartz:
+        try:
+            ok = quartz.CGPreflightScreenCaptureAccess()  # returns bool
+            if ok:
+                return PermissionResult(True, "Screen Recording permitted")
+            return PermissionResult(
+                False,
+                "Screen Recording permission missing",
+                detail="System Settings > Privacy & Security > Screen Recording で許可してください",
+                next_action="Open screen recording settings",
+            )
+        except Exception:
+            # fall back to ctypes below
+            pass
+
+    ctypes_result = _screen_recording_allowed_via_ctypes()
+    if ctypes_result is True:
+        return PermissionResult(True, "Screen Recording permitted")
+    if ctypes_result is False:
         return PermissionResult(
             False,
             "Screen Recording permission missing",
             detail="System Settings > Privacy & Security > Screen Recording で許可してください",
             next_action="Open screen recording settings",
         )
+
+    return PermissionResult(False, "Cannot verify Screen Recording permission", detail="Quartz not available")
+
+
+def _request_screen_recording_via_ctypes() -> bool:
+    lib = _load_application_services()
+    if not lib:
+        return False
+    try:
+        func = lib.CGRequestScreenCaptureAccess
+    except AttributeError:
+        return False
+    func.restype = ctypes.c_bool
+    func.argtypes = []
+    try:
+        return bool(func())
     except Exception:
-        return PermissionResult(False, "Cannot verify Screen Recording permission", detail="Quartz not available")
+        return False
 
 
 def request_screen_recording_prompt() -> None:
     system = platform.system()
     if system != "Darwin":
         return
-    try:
-        import Quartz  # type: ignore
-
-        Quartz.CGRequestScreenCaptureAccess()
-    except Exception:
-        pass
+    quartz = _import_quartz()
+    if quartz:
+        try:
+            quartz.CGRequestScreenCaptureAccess()
+            return
+        except Exception:
+            pass
+    _request_screen_recording_via_ctypes()
 
 
 def open_system_settings_privacy(kind: str) -> None:
@@ -79,24 +148,93 @@ def summarize_permissions() -> str:
     return ", ".join(parts)
 
 
+def _accessibility_trusted_via_ctypes() -> Optional[bool]:
+    lib = _load_application_services()
+    if not lib:
+        return None
+    try:
+        func = lib.AXIsProcessTrusted
+    except AttributeError:
+        return None
+    func.restype = ctypes.c_bool
+    func.argtypes = []
+    try:
+        return bool(func())
+    except Exception:
+        return None
+
+
+def _accessibility_trusted_with_options_via_ctypes(prompt: bool = False) -> Optional[bool]:
+    """Use AXIsProcessTrustedWithOptions if available (preferred on macOS 10.9+)."""
+    lib = _load_application_services()
+    if not lib:
+        return None
+    try:
+        func = lib.AXIsProcessTrustedWithOptions
+    except AttributeError:
+        return None
+    func.restype = ctypes.c_bool
+    func.argtypes = [ctypes.c_void_p]
+    try:
+        # Passing NULL means check-only; building CFDictionary via ctypes is overkill here.
+        return bool(func(None)) if not prompt else bool(func(None))
+    except Exception:
+        return None
+
+
 def check_accessibility() -> PermissionResult:
     system = platform.system()
     if system != "Darwin":
         return PermissionResult(granted=True, message="Not required on this OS")
-    try:
-        import Quartz  # type: ignore
 
-        ok = Quartz.AXIsProcessTrusted()
-        if ok:
-            return PermissionResult(True, "Accessibility permitted")
+    quartz = _import_quartz()
+    if quartz:
+        try:
+            options = None
+            if hasattr(quartz, "kAXTrustedCheckOptionPrompt") and hasattr(quartz, "AXIsProcessTrustedWithOptions"):
+                try:
+                    options = {quartz.kAXTrustedCheckOptionPrompt: False}
+                except Exception:
+                    options = None
+            if hasattr(quartz, "AXIsProcessTrustedWithOptions"):
+                ok = quartz.AXIsProcessTrustedWithOptions(options)
+            else:
+                ok = quartz.AXIsProcessTrusted()
+            if ok:
+                return PermissionResult(True, "Accessibility permitted")
+            return PermissionResult(
+                False,
+                "Accessibility permission missing",
+                detail="System Settings > Privacy & Security > Accessibility でこのアプリを許可してください",
+                next_action="Open accessibility settings",
+            )
+        except Exception:
+            # fall back to ctypes below
+            pass
+
+    ctypes_with_options = _accessibility_trusted_with_options_via_ctypes()
+    if ctypes_with_options is True:
+        return PermissionResult(True, "Accessibility permitted")
+    if ctypes_with_options is False:
         return PermissionResult(
             False,
             "Accessibility permission missing",
             detail="System Settings > Privacy & Security > Accessibility でこのアプリを許可してください",
             next_action="Open accessibility settings",
         )
-    except Exception:
-        return PermissionResult(False, "Cannot verify Accessibility permission", detail="Quartz not available")
+
+    ctypes_result = _accessibility_trusted_via_ctypes()
+    if ctypes_result is True:
+        return PermissionResult(True, "Accessibility permitted")
+    if ctypes_result is False:
+        return PermissionResult(
+            False,
+            "Accessibility permission missing",
+            detail="System Settings > Privacy & Security > Accessibility でこのアプリを許可してください",
+            next_action="Open accessibility settings",
+        )
+
+    return PermissionResult(False, "Cannot verify Accessibility permission", detail="Quartz not available")
 
 
 def all_required_permissions() -> PermissionResult:

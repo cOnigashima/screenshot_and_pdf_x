@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(QT_QPA_PLATFORM=offscreen python -m pytest tests/qt/ -v)",
+      "Bash(export QT_QPA_PLATFORM=offscreen)",
+      "Bash(python3 -m pytest tests/qt/ -v)",
+      "Bash(git add:*)",
+      "Bash(python3 -m pip:*)",
+      "Bash(git commit:*)",
+      "Bash(test:*)",
+      "Bash(python3 -m pytest tests/qt/test_stop_flag_qt.py tests/qt/test_control_panel_qt.py -v)",
+      "Bash(python3 -m pytest tests/qt/test_range_selector_qt.py -v)",
+      "Bash(python3 -m pytest tests/qt/test_dialogs_qt.py -v)",
+      "Bash(python3 -m pytest tests/qt/test_status_qt.py -v)",
+      "Bash(python3 -m pytest tests/qt/test_worker_integration_qt.py -v)",
+      "Bash(python3 -m pytest tests/qt/test_worker_integration_qt.py::test_worker_stop_flag_qt_wait_compatibility -v)",
+      "Bash(python3 -m pytest tests/integration/test_two_page_run.py -v)",
+      "Bash(python3 -m pytest tests/integration/ -v)",
+      "Bash(python3 -m pytest tests/integration/ -v --tb=short)",
+      "Bash(python3:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

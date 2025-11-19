@@ -12,6 +12,7 @@ from typing import Callable, Tuple, Optional
 from capture.naming import next_filename
 from capture.state import StopFlag
 from utils.logging import log_event
+from capture.guard_logic import CaptureGuards
 
 
 Rect = Tuple[int, int, int, int]
@@ -32,6 +33,8 @@ def run_capture(
     use_subprocess: bool = False,
     capture_timeout: float = 2.0,
     retry_count: int = 0,
+    guards: Optional["CaptureGuards"] = None,
+    on_retry_decision: Optional[Callable[[int, str], bool]] = None,
 ) -> None:
     """Capture loop with optional subprocess timeout and retry."""
     on_progress = on_progress or Queue()
@@ -86,6 +89,13 @@ def run_capture(
                 if stop_flag.is_set():
                     failed = True
                     error_reason = "Stopped"
+                if guards and not use_subprocess and not failed:
+                    # only thread path returns a file to inspect
+                    should_stop, reason = guards.check(dest, is_black=False)
+                    if should_stop:
+                        log(project_dir, "warning", "Guard stop", f"seq={idx} reason={reason}")
+                        error_reason = reason
+                        failed = True
                 if not failed:
                     on_progress.put(("progress", idx))
                     success = True
@@ -96,8 +106,12 @@ def run_capture(
                 error_reason = str(exc)
             if failed:
                 if attempt < attempts and not stop_flag.is_set():
-                    log(project_dir, "warning", "Retrying capture", f"seq={idx} attempt={attempt}")
-                    continue
+                    retry_ok = True
+                    if on_retry_decision:
+                        retry_ok = on_retry_decision(attempt)
+                    if retry_ok:
+                        log(project_dir, "warning", "Retrying capture", f"seq={idx} attempt={attempt}")
+                        continue
                 on_progress.put(("error", idx, error_reason))
                 stop_flag.stop()
                 break

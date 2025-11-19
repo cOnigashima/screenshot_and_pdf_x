@@ -1,60 +1,155 @@
-"""Simple Tkinter drag-to-select overlay to choose capture rectangle."""
+"""Qt drag-to-select overlay to choose capture rectangle."""
 
 from __future__ import annotations
 
-import tkinter as tk
 from typing import Tuple
+from PySide6.QtWidgets import QWidget, QApplication
+from PySide6.QtCore import Qt, QRect, QPoint
+from PySide6.QtGui import QPainter, QPen, QColor, QFont
+
+from utils.scale_qt import detect_scale_qt
 
 Rect = Tuple[int, int, int, int]
 
 
-def select_range(root: tk.Tk) -> Rect:
-    """Blocks with a fullscreen translucent overlay to select a rectangle.
+class RangeSelector(QWidget):
+    """Fullscreen translucent overlay for drag-to-select rectangle.
 
-    Returns (x, y, w, h) in logical screen coordinates.
+    Returns logical coordinates compatible with existing coordinate conversion.
     """
 
-    overlay = tk.Toplevel(root)
-    overlay.attributes("-fullscreen", True)
-    overlay.attributes("-alpha", 0.2)
-    overlay.configure(bg="gray")
-    overlay.lift()
-    overlay.focus_set()
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent, Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint)
+        self.setWindowOpacity(0.35)
+        self.setCursor(Qt.CrossCursor)
 
-    canvas = tk.Canvas(overlay, cursor="cross", highlightthickness=0)
-    canvas.pack(fill=tk.BOTH, expand=True)
+        # Drag state
+        self.start_pos: QPoint | None = None
+        self.current_pos: QPoint | None = None
+        self.result_rect: QRect | None = None
+        self.cancelled = False
 
-    start = {"x": 0, "y": 0}
-    rect_id = {"id": None}
-    result = {"rect": None}
+        # Scale info for display
+        try:
+            scale = detect_scale_qt(self)
+            self.scale_text = f"scale ≈ {scale.logical_to_physical:.2f}x"
+        except Exception:
+            self.scale_text = "scale n/a"
 
-    def on_press(event):
-        start["x"], start["y"] = event.x, event.y
-        rect_id["id"] = canvas.create_rectangle(event.x, event.y, event.x, event.y, outline="red", width=2)
+        self.showFullScreen()
+        self.raise_()
+        self.activateWindow()
 
-    def on_move(event):
-        if rect_id["id"] is None:
-            return
-        canvas.coords(rect_id["id"], start["x"], start["y"], event.x, event.y)
+    def paintEvent(self, event) -> None:
+        """Draw background, rectangle, crosshair, and instruction text."""
+        painter = QPainter(self)
 
-    def on_release(event):
-        if rect_id["id"] is None:
-            return
-        x1, y1 = start["x"], start["y"]
-        x2, y2 = event.x, event.y
-        x_min, y_min = min(x1, x2), min(y1, y2)
-        w, h = abs(x2 - x1), abs(y2 - y1)
-        result["rect"] = (x_min, y_min, w, h)
-        overlay.destroy()
+        # Black background
+        painter.fillRect(self.rect(), QColor(0, 0, 0, 90))
 
-    canvas.bind("<ButtonPress-1>", on_press)
-    canvas.bind("<B1-Motion>", on_move)
-    canvas.bind("<ButtonRelease-1>", on_release)
+        # Instruction text (top-left)
+        painter.setPen(QColor(0, 0, 0))
+        painter.setFont(QFont("Helvetica", 14, QFont.Bold))
+        painter.drawText(12, 24, "ドラッグで範囲指定、Escでキャンセル")
 
-    root.wait_window(overlay)
+        painter.setFont(QFont("Helvetica", 11))
+        painter.drawText(14, 48, self.scale_text)
 
-    rect = result["rect"]
+        # Draw rectangle if dragging
+        if self.start_pos and self.current_pos:
+            rect = QRect(self.start_pos, self.current_pos).normalized()
+
+            # Red rectangle
+            painter.setPen(QPen(QColor(255, 68, 68), 3))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(rect)
+
+            # Crosshair (dashed lines)
+            pen = QPen(QColor(0, 0, 0))
+            pen.setStyle(Qt.DashLine)
+            pen.setDashPattern([4, 2])
+            painter.setPen(pen)
+
+            # Horizontal line
+            painter.drawLine(0, self.current_pos.y(), self.width(), self.current_pos.y())
+            # Vertical line
+            painter.drawLine(self.current_pos.x(), 0, self.current_pos.x(), self.height())
+
+    def mousePressEvent(self, event) -> None:
+        """Start drag selection."""
+        if event.button() == Qt.LeftButton:
+            self.start_pos = event.position().toPoint()
+            self.current_pos = event.position().toPoint()
+            self.update()
+
+    def mouseMoveEvent(self, event) -> None:
+        """Update rectangle during drag."""
+        if self.start_pos:
+            self.current_pos = event.position().toPoint()
+            self.update()
+
+    def mouseReleaseEvent(self, event) -> None:
+        """Finalize rectangle selection."""
+        if event.button() == Qt.LeftButton and self.start_pos:
+            self.current_pos = event.position().toPoint()
+            self.result_rect = QRect(self.start_pos, self.current_pos).normalized()
+            self.close()
+
+    def keyPressEvent(self, event) -> None:
+        """Cancel selection on Esc."""
+        if event.key() == Qt.Key_Escape:
+            self.cancelled = True
+            self.result_rect = None
+            self.close()
+
+    def get_result(self) -> Rect | None:
+        """Return selected rectangle in logical coordinates (x, y, w, h).
+
+        Returns logical coordinates compatible with existing coordinate
+        conversion functions. Use logical_rect_to_physical() to convert
+        for capture operations.
+
+        Returns:
+            Tuple of (x, y, width, height) in logical coordinates, or None if cancelled.
+        """
+        if self.cancelled or not self.result_rect:
+            return None
+
+        # Qt coordinates are already logical on all platforms
+        return (
+            self.result_rect.x(),
+            self.result_rect.y(),
+            self.result_rect.width(),
+            self.result_rect.height()
+        )
+
+
+def select_range(parent: QWidget | None = None) -> Rect:
+    """Blocks with a fullscreen translucent overlay to select a rectangle.
+
+    Args:
+        parent: Parent widget (optional, for Qt application context)
+
+    Returns:
+        (x, y, w, h) in logical screen coordinates.
+
+    Raises:
+        RuntimeError: If selection was cancelled.
+    """
+    # Ensure QApplication exists
+    app = QApplication.instance()
+    if app is None:
+        raise RuntimeError("QApplication must be created before select_range()")
+
+    selector = RangeSelector(parent)
+
+    # Use exec() style event loop for blocking behavior
+    from PySide6.QtCore import QEventLoop
+    loop = QEventLoop()
+    selector.destroyed.connect(loop.quit)
+    loop.exec()
+
+    rect = selector.get_result()
     if rect is None:
         raise RuntimeError("Range selection cancelled")
     return rect
-

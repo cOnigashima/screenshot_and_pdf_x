@@ -35,3 +35,15 @@ def has_enough_space(
         usage = shutil.disk_usage(target_dir)
         free_bytes = usage.free
     return free_bytes >= estimated
+
+
+def estimate_png_bytes_from_rect(width: int, height: int, overhead: float = 1.1) -> int:
+    """Rough PNG size estimate from pixel dimensions (RGB, no compression).
+
+    Uses width * height * 3 bytes, padded by overhead (default +10%).
+    """
+
+    if width <= 0 or height <= 0:
+        return 0
+    base = width * height * 3
+    return int(base * overhead)

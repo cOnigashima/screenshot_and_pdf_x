@@ -1,134 +1,248 @@
-"""Simple tk-based control panel for visibility in dark/light modes."""
+"""Qt control panel with grouped settings and aligned rows."""
+
 from __future__ import annotations
 
-import tkinter as tk
 from pathlib import Path
 from queue import Queue
 import time
 
+from PySide6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
+    QPushButton, QLabel, QLineEdit, QCheckBox, QComboBox,
+    QGroupBox, QRadioButton, QButtonGroup, QMessageBox, QFileDialog
+)
+from PySide6.QtCore import QTimer
+
 from automation.page_turn import send_key, click_point
 from capture.worker import start_worker
-from capture.state import StopFlag
 from capture.dry_run import run_dry_run
 from capture.rect_store import RectStore
-from gui.guards import ensure_ready
 from utils.logging import log_event
-from utils.scale import detect_scale
 from storage.settings import load_settings, save_settings, Settings
-from utils.status import toast, build_status, filter_and_color_log
+from utils.status import toast, build_status
+from utils.stop_flag_qt import StopFlagQt
 
 
 PAGE_KEY_OPTIONS = ["right", "pagedown"]
 
 
-class ControlPanel(tk.Frame):
-    def __init__(self, master: tk.Misc, project_dir: Path, rect_store: RectStore) -> None:
-        super().__init__(master, bg="#f7f7f7")
+class ControlPanel(QWidget):
+    """Main control panel for capture settings and actions."""
+
+    def __init__(self, parent: QWidget | None, project_dir: Path, rect_store: RectStore) -> None:
+        super().__init__(parent)
         self.project_dir = project_dir
         self.rect_store = rect_store
-        self.stop_flag = StopFlag()
+        self.stop_flag = StopFlagQt()
         self.queue: Queue = Queue()
         self.capture_start_ts: float | None = None
         self.last_toast_pct: int = -1
 
+        # Load settings
         self.settings = load_settings(project_dir)
-        self.count_var = tk.IntVar(value=self.settings.capture_count)
-        self.wait_var = tk.DoubleVar(value=self.settings.wait_seconds)
-        self.page_mode = tk.StringVar(value=self.settings.page_mode)
-        self.page_key = tk.StringVar(value=self.settings.page_key)
-        self.focus_restore = tk.BooleanVar(value=self.settings.focus_restore)
-        self.click_x = tk.IntVar(value=self.settings.click_x)
-        self.click_y = tk.IntVar(value=self.settings.click_y)
-        self.use_subprocess = tk.BooleanVar(value=self.settings.use_subprocess)
-        self.capture_timeout = tk.DoubleVar(value=self.settings.capture_timeout)
-        self.retry_count = tk.IntVar(value=self.settings.retry_count)
 
-        self.log_filter = tk.StringVar()
-        self.log_level_filter = tk.StringVar(value="ALL")
-        self.log_use_regex = tk.BooleanVar(value=False)
-        self.log_auto_follow = tk.BooleanVar(value=True)
+        # QTimer for queue polling (will be created when needed)
+        self.poll_timer: QTimer | None = None
 
+        # Connect stop signal
+        self.stop_flag.stopped.connect(self.on_stopped)
+
+        # Build UI
         self._build_ui()
 
-    def _row(self, label: str, widget: tk.Widget, row: int):
-        tk.Label(self, text=label, anchor="w", bg="#f7f7f7").grid(row=row, column=0, sticky="w", padx=4, pady=3)
-        widget.grid(row=row, column=1, sticky="w", padx=4, pady=3)
-
     def _build_ui(self) -> None:
-        self._row("キャプチャ枚数", tk.Entry(self, textvariable=self.count_var, width=8), 0)
-        self._row("待機秒", tk.Entry(self, textvariable=self.wait_var, width=8), 1)
-        tk.Label(self, text="リトライ回数 (推奨0-2)", bg="#f7f7f7").grid(row=1, column=2, sticky="w", padx=4)
-        tk.Entry(self, textvariable=self.retry_count, width=5).grid(row=1, column=3, sticky="w", padx=2)
+        """Build the entire UI."""
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(12, 12, 12, 12)
+        main_layout.setSpacing(10)
 
-        tk.Label(self, text="ページ送り", bg="#f7f7f7").grid(row=2, column=0, sticky="w", padx=4)
-        tk.Radiobutton(self, text="キー", variable=self.page_mode, value="key", bg="#f7f7f7").grid(row=2, column=1, sticky="w")
-        tk.OptionMenu(self, self.page_key, *PAGE_KEY_OPTIONS).grid(row=2, column=2, sticky="w")
-        tk.Radiobutton(self, text="クリック右中央", variable=self.page_mode, value="click", bg="#f7f7f7").grid(row=3, column=1, sticky="w")
+        # Top action buttons
+        actions_layout = QHBoxLayout()
+        actions_layout.setSpacing(4)
 
-        tk.Checkbutton(self, text="フォーカスを戻す", variable=self.focus_restore, bg="#f7f7f7").grid(row=4, column=0, columnspan=2, sticky="w")
-        tk.Label(self, text="クリック座標(論理)", bg="#f7f7f7").grid(row=5, column=0, sticky="w", padx=4)
-        tk.Entry(self, textvariable=self.click_x, width=7).grid(row=5, column=1, sticky="w")
-        tk.Entry(self, textvariable=self.click_y, width=7).grid(row=5, column=2, sticky="w")
+        self.btn_start = QPushButton("開始")
+        self.btn_start.clicked.connect(self.on_start)
+        actions_layout.addWidget(self.btn_start)
 
-        tk.Checkbutton(self, text="サブプロセスキャプチャ", variable=self.use_subprocess, bg="#f7f7f7").grid(row=6, column=0, columnspan=2, sticky="w")
-        self._row("Timeout(秒)", tk.Entry(self, textvariable=self.capture_timeout, width=7), 7)
-        tk.Label(self, text="Timeout超過で停止。推奨1-2秒", bg="#f7f7f7").grid(row=7, column=2, columnspan=2, sticky="w")
+        self.btn_dry_run = QPushButton("ドライラン")
+        self.btn_dry_run.clicked.connect(self.on_dry_run)
+        actions_layout.addWidget(self.btn_dry_run)
 
-        tk.Button(self, text="ドライラン", command=self.on_dry_run).grid(row=8, column=0, pady=6)
-        tk.Button(self, text="開始", command=self.on_start).grid(row=8, column=1, pady=6)
-        tk.Button(self, text="緊急停止", command=self.on_stop).grid(row=8, column=2, pady=6)
+        self.btn_stop = QPushButton("緊急停止")
+        self.btn_stop.clicked.connect(self.on_stop)
+        actions_layout.addWidget(self.btn_stop)
 
-        self.status = tk.Label(self, text="Status: idle", anchor="w", bg="#f7f7f7")
-        self.status.grid(row=9, column=0, columnspan=4, sticky="w", padx=4, pady=6)
+        self.btn_export = QPushButton("PDFとして保存")
+        self.btn_export.clicked.connect(self.on_export)
+        actions_layout.addWidget(self.btn_export)
 
-        tk.Button(self, text="PDFとして保存", command=self.on_export).grid(row=10, column=0, columnspan=2, pady=6)
-        tk.Button(self, text="ログを表示", command=self.on_show_log).grid(row=10, column=2, columnspan=2, pady=6)
+        main_layout.addLayout(actions_layout)
+
+        # Capture settings
+        capture_group = QGroupBox("キャプチャ設定")
+        capture_layout = QGridLayout()
+
+        capture_layout.addWidget(QLabel("キャプチャ枚数"), 0, 0)
+        self.count_edit = QLineEdit(str(self.settings.capture_count))
+        self.count_edit.setMaximumWidth(120)
+        capture_layout.addWidget(self.count_edit, 0, 1)
+
+        capture_layout.addWidget(QLabel("待機秒"), 1, 0)
+        self.wait_edit = QLineEdit(str(self.settings.wait_seconds))
+        self.wait_edit.setMaximumWidth(120)
+        capture_layout.addWidget(self.wait_edit, 1, 1)
+
+        capture_layout.addWidget(QLabel("リトライ回数 (推奨0-2)"), 1, 2)
+        self.retry_edit = QLineEdit(str(self.settings.retry_count))
+        self.retry_edit.setMaximumWidth(80)
+        capture_layout.addWidget(self.retry_edit, 1, 3)
+
+        capture_layout.addWidget(QLabel("Timeout(秒)"), 2, 0)
+        self.timeout_edit = QLineEdit(str(self.settings.capture_timeout))
+        self.timeout_edit.setMaximumWidth(120)
+        capture_layout.addWidget(self.timeout_edit, 2, 1)
+
+        capture_layout.addWidget(QLabel("Timeout超過で停止。推奨1-2秒"), 2, 2, 1, 2)
+
+        capture_group.setLayout(capture_layout)
+        main_layout.addWidget(capture_group)
+
+        # Page turning settings
+        page_group = QGroupBox("ページ送り")
+        page_layout = QVBoxLayout()
+
+        page_row1 = QHBoxLayout()
+        self.radio_key = QRadioButton("キー")
+        page_row1.addWidget(self.radio_key)
+
+        self.page_key_combo = QComboBox()
+        self.page_key_combo.addItems(PAGE_KEY_OPTIONS)
+        self.page_key_combo.setCurrentText(self.settings.page_key)
+        page_row1.addWidget(self.page_key_combo)
+        page_row1.addStretch()
+        page_layout.addLayout(page_row1)
+
+        self.radio_click = QRadioButton("クリック右中央")
+        page_layout.addWidget(self.radio_click)
+
+        # Button group for radio buttons
+        self.page_mode_group = QButtonGroup()
+        self.page_mode_group.addButton(self.radio_key)
+        self.page_mode_group.addButton(self.radio_click)
+
+        # Set initial state
+        if self.settings.page_mode == "key":
+            self.radio_key.setChecked(True)
+        else:
+            self.radio_click.setChecked(True)
+
+        page_group.setLayout(page_layout)
+        main_layout.addWidget(page_group)
+
+        # Click settings
+        click_group = QGroupBox("クリック設定")
+        click_layout = QGridLayout()
+
+        self.focus_restore_check = QCheckBox("フォーカスを戻す")
+        self.focus_restore_check.setChecked(self.settings.focus_restore)
+        click_layout.addWidget(self.focus_restore_check, 0, 0, 1, 3)
+
+        click_layout.addWidget(QLabel("クリック座標(論理)"), 1, 0)
+        self.click_x_edit = QLineEdit(str(self.settings.click_x))
+        self.click_x_edit.setMaximumWidth(100)
+        click_layout.addWidget(self.click_x_edit, 1, 1)
+
+        self.click_y_edit = QLineEdit(str(self.settings.click_y))
+        self.click_y_edit.setMaximumWidth(100)
+        click_layout.addWidget(self.click_y_edit, 1, 2)
+
+        click_group.setLayout(click_layout)
+        main_layout.addWidget(click_group)
+
+        # Options
+        options_group = QGroupBox("オプション")
+        options_layout = QVBoxLayout()
+
+        self.subprocess_check = QCheckBox("サブプロセスキャプチャ")
+        self.subprocess_check.setChecked(self.settings.use_subprocess)
+        options_layout.addWidget(self.subprocess_check)
+
+        options_group.setLayout(options_layout)
+        main_layout.addWidget(options_group)
+
+        # Status label
+        self.status_label = QLabel("Status: idle")
+        main_layout.addWidget(self.status_label)
+
+        # Log button
+        self.btn_show_log = QPushButton("ログを表示")
+        self.btn_show_log.clicked.connect(self.on_show_log)
+        main_layout.addWidget(self.btn_show_log)
+
+        # Add stretch to push everything to top
+        main_layout.addStretch()
 
     def _persist_settings(self) -> None:
+        """Save current UI values to settings."""
+        # Get page mode
+        page_mode = "key" if self.radio_key.isChecked() else "click"
+
         self.settings = Settings(
-            capture_count=self.count_var.get(),
-            wait_seconds=self.wait_var.get(),
-            page_mode=self.page_mode.get(),
-            page_key=self.page_key.get(),
-            click_x=self.click_x.get(),
-            click_y=self.click_y.get(),
-            focus_restore=self.focus_restore.get(),
-            use_subprocess=self.use_subprocess.get(),
-            capture_timeout=self.capture_timeout.get(),
-            retry_count=max(0, self.retry_count.get()),
+            capture_count=int(self.count_edit.text() or "10"),
+            wait_seconds=float(self.wait_edit.text() or "2.0"),
+            page_mode=page_mode,
+            page_key=self.page_key_combo.currentText(),
+            click_x=int(self.click_x_edit.text() or "0"),
+            click_y=int(self.click_y_edit.text() or "0"),
+            focus_restore=self.focus_restore_check.isChecked(),
+            use_subprocess=self.subprocess_check.isChecked(),
+            capture_timeout=float(self.timeout_edit.text() or "1.5"),
+            retry_count=max(0, int(self.retry_edit.text() or "0")),
         )
         save_settings(self.project_dir, self.settings)
 
-    # Handlers
     def on_dry_run(self) -> None:
-        if not ensure_ready(self.rect_store.logical is not None):
+        """Run a dry-run capture test."""
+        if not self._ensure_ready():
             return
+
         try:
             rect = self.rect_store.get_physical()
-        except Exception as exc:  # noqa: BLE001
-            tk.messagebox.showerror("Range", str(exc)); return
+        except Exception as exc:
+            QMessageBox.critical(self, "Range", str(exc))
+            return
+
         self._persist_settings()
         ok, path, is_black = run_dry_run(self.project_dir, rect)
+
         if not ok:
-            self.status.config(text="Dry-run failed")
+            self.status_label.setText("Dry-run failed")
             toast(self, "Dry-run failed", level="error")
             return
+
         msg = "Dry-run OK" + (" (black?)" if is_black else "")
-        self.status.config(text=msg)
+        self.status_label.setText(msg)
         toast(self, msg, level="info")
 
     def on_start(self) -> None:
-        self.stop_flag = StopFlag()
-        if not ensure_ready(self.rect_store.logical is not None):
+        """Start capture process."""
+        self.stop_flag.reset()
+
+        if not self._ensure_ready():
             return
-        count = self.count_var.get()
-        wait = self.wait_var.get()
+
+        count = int(self.count_edit.text() or "10")
+        wait = float(self.wait_edit.text() or "2.0")
+
         if count <= 0:
-            tk.messagebox.showerror("Count", "枚数は1以上にしてください"); return
+            QMessageBox.critical(self, "Count", "枚数は1以上にしてください")
+            return
+
         try:
             rect = self.rect_store.get_physical()
-        except Exception as exc:  # noqa: BLE001
-            tk.messagebox.showerror("Range", str(exc)); return
+        except Exception as exc:
+            QMessageBox.critical(self, "Range", str(exc))
+            return
 
         self._persist_settings()
         scale = self.rect_store.get_scale()
@@ -137,14 +251,14 @@ class ControlPanel(tk.Frame):
         self.last_toast_pct = -1
 
         def page_action():
-            if self.page_mode.get() == "click":
-                if self.focus_restore.get():
+            if self.radio_click.isChecked():
+                if self.focus_restore_check.isChecked():
                     click_point((rect[0] + rect[2] // 2, rect[1] + rect[3] // 2))
-                x = rect[0] + rect[2] - int(rect[2] * 0.1) if not self.click_x.get() else int(self.click_x.get() * scale.logical_to_physical)
-                y = rect[1] + rect[3] // 2 if not self.click_y.get() else int(self.click_y.get() * scale.logical_to_physical)
+                x = rect[0] + rect[2] - int(rect[2] * 0.1) if not int(self.click_x_edit.text() or "0") else int(int(self.click_x_edit.text()) * scale.logical_to_physical)
+                y = rect[1] + rect[3] // 2 if not int(self.click_y_edit.text() or "0") else int(int(self.click_y_edit.text()) * scale.logical_to_physical)
                 click_point((x, y))
             else:
-                send_key(self.page_key.get())
+                send_key(self.page_key_combo.currentText())
 
         def capture_func_thread(r, dest, stop_flag):
             import mss
@@ -174,115 +288,95 @@ class ControlPanel(tk.Frame):
             capture_func_proc,
             self.queue,
             self.stop_flag,
-            use_subprocess=self.use_subprocess.get(),
-            capture_timeout=max(0.5, self.capture_timeout.get()),
-            retry_count=max(0, self.retry_count.get()),
+            use_subprocess=self.subprocess_check.isChecked(),
+            capture_timeout=max(0.5, float(self.timeout_edit.text() or "1.5")),
+            retry_count=max(0, int(self.retry_edit.text() or "0")),
         )
-        self.status.config(text=build_status("Capturing…", 0, count, self.capture_start_ts))
+
+        self.status_label.setText(build_status("Capturing…", 0, count, self.capture_start_ts))
         self.poll_queue()
 
     def on_stop(self) -> None:
+        """Emergency stop."""
         self.stop_flag.stop()
-        self.status.config(text="Stopped")
+        self.status_label.setText("Stopped")
         toast(self, "停止しました", level="warning")
 
+    def on_stopped(self) -> None:
+        """Handle stopped signal (from StopFlagQt)."""
+        # Stop the polling timer if running
+        if self.poll_timer and self.poll_timer.isActive():
+            self.poll_timer.stop()
+
     def on_export(self) -> None:
-        from tkinter import filedialog, messagebox
-        path = filedialog.asksaveasfilename(defaultextension=".pdf", filetypes=[("PDF", "*.pdf")])
-        if not path:
-            return
-        pdf_path = Path(path)
+        """Export captured images to PDF."""
+        from gui.export_dialog import ask_export_options
+
         images = sorted(self.project_dir.glob("page_*.png"))
+
         if not images:
-            messagebox.showwarning("PDF", "PNGが見つかりません")
+            QMessageBox.warning(self, "PDF", "PNGが見つかりません")
             toast(self, "PNGがありません", level="warning")
             return
-        use_jpeg = messagebox.askyesno("PDF", "省サイズモード(JPEG変換)を使用しますか？")
-        quality = 90 if use_jpeg else None
+
+        # Ask for export options (path + quality)
+        pdf_path, quality = ask_export_options(self, self.project_dir)
+
+        if not pdf_path:
+            return
+
         try:
             from storage.pdf_export import export_pdf
-
             export_pdf(images, pdf_path, jpeg_quality=quality)
-            messagebox.showinfo("PDF", f"保存しました: {pdf_path}")
+            QMessageBox.information(self, "PDF", f"保存しました: {pdf_path}")
             log_event(self.project_dir, "info", "PDF exported", str(pdf_path))
             toast(self, f"PDF出力完了: {pdf_path.name}", level="info")
-        except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("PDF", str(exc))
+        except Exception as exc:
+            QMessageBox.critical(self, "PDF", str(exc))
             toast(self, f"PDF出力失敗: {exc}", level="error")
 
     def poll_queue(self) -> None:
+        """Poll the worker queue for progress updates."""
         while not self.queue.empty():
             item = self.queue.get()
             kind = item[0]
+
             if kind == "progress":
                 _, idx = item
-                total = self.count_var.get()
-                self.status.config(text=build_status("Capturing…", idx, total, self.capture_start_ts))
+                total = int(self.count_edit.text() or "10")
+                self.status_label.setText(build_status("Capturing…", idx, total, self.capture_start_ts))
+
             elif kind == "error":
                 _, idx, msg = item
-                self.status.config(text=f"Error at {idx}: {msg}")
+                self.status_label.setText(f"Error at {idx}: {msg}")
                 self.stop_flag.stop()
                 toast(self, f"Error at {idx}: {msg}", level="error")
+
             elif kind == "done":
-                total = self.count_var.get()
-                self.status.config(text=f"Completed ({total} files)")
+                total = int(self.count_edit.text() or "10")
+                self.status_label.setText(f"Completed ({total} files)")
                 self.stop_flag.stop()
                 toast(self, "Capture completed", level="info")
+
+        # Continue polling if not stopped
         if not self.stop_flag.is_set():
-            self.after(100, self.poll_queue)
+            if not self.poll_timer:
+                self.poll_timer = QTimer(self)
+                self.poll_timer.timeout.connect(self.poll_queue)
+            if not self.poll_timer.isActive():
+                self.poll_timer.start(100)  # Poll every 100ms
+        else:
+            if self.poll_timer and self.poll_timer.isActive():
+                self.poll_timer.stop()
 
     def on_show_log(self) -> None:
-        from tkinter import messagebox
-        log_file = self.project_dir / "logs" / "app.log"
-        if not log_file.exists():
-            messagebox.showinfo("ログ", "ログがまだありません")
-            return
-        win = tk.Toplevel(self)
-        win.title("Log Viewer")
-        win.configure(bg="#f7f7f7")
-        control_row = tk.Frame(win, bg="#f7f7f7")
-        control_row.pack(fill=tk.X, padx=4, pady=2)
-        tk.Label(control_row, text="検索", bg="#f7f7f7").pack(side=tk.LEFT)
-        tk.Entry(control_row, textvariable=self.log_filter, width=20).pack(side=tk.LEFT, padx=4)
-        tk.Checkbutton(control_row, text="Regex", variable=self.log_use_regex, bg="#f7f7f7").pack(side=tk.LEFT)
-        tk.Label(control_row, text="Level", bg="#f7f7f7").pack(side=tk.LEFT, padx=2)
-        level_menu = tk.OptionMenu(control_row, self.log_level_filter, "ALL", "INFO", "WARNING", "ERROR")
-        level_menu.pack(side=tk.LEFT, padx=2)
-        tk.Button(control_row, text="適用", command=lambda: load_log()).pack(side=tk.LEFT, padx=4)
-        tk.Checkbutton(control_row, text="自動追従", variable=self.log_auto_follow, bg="#f7f7f7").pack(side=tk.LEFT, padx=4)
+        """Show log viewer."""
+        from utils.status import show_log_viewer
+        show_log_viewer(self, self.project_dir)
 
-        txt = tk.Text(win, width=100, height=30)
-        txt.pack(fill=tk.BOTH, expand=True)
-
-        def load_log() -> None:
-            try:
-                content = log_file.read_text()[-12000:]
-            except Exception as exc:  # noqa: BLE001
-                content = f"Failed to read log: {exc}"
-            levels = None if self.log_level_filter.get() == "ALL" else [self.log_level_filter.get()]
-            content_f, tags = filter_and_color_log(content, self.log_filter.get(), levels=levels, use_regex=self.log_use_regex.get())
-            txt.configure(state="normal")
-            txt.delete("1.0", tk.END)
-            txt.insert("1.0", content_f)
-            txt.tag_config("ERROR", foreground="red")
-            txt.tag_config("WARNING", foreground="orange")
-            txt.tag_config("INFO", foreground="black")
-            txt.tag_config("FILT", background="#fff6b3")
-            for line_no, tag in tags:
-                txt.tag_add(tag, f"{line_no}.0", f"{line_no}.end")
-            txt.configure(state="disabled")
-
-        btn_frame = tk.Frame(win, bg="#f7f7f7")
-        btn_frame.pack(fill=tk.X, pady=4)
-        tk.Button(btn_frame, text="更新", command=load_log).pack(side=tk.LEFT, padx=4)
-        tk.Button(btn_frame, text="閉じる", command=win.destroy).pack(side=tk.RIGHT, padx=4)
-
-        load_log()
-
-        def auto_follow():
-            if not self.log_auto_follow.get():
-                return
-            load_log()
-            win.after(1500, auto_follow)
-
-        auto_follow()
+    def _ensure_ready(self) -> bool:
+        """Check if range is set (guards implementation placeholder)."""
+        if self.rect_store.logical is None:
+            QMessageBox.warning(self, "Range", "キャプチャ範囲を先に指定してください")
+            return False
+        return True
