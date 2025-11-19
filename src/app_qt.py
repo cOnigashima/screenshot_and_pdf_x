@@ -75,13 +75,26 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.panel)
 
     def on_range(self) -> None:
-        """Range selection (placeholder for Stage 3)."""
+        """Range selection."""
+        from gui.range_selector_qt import select_range
         from PySide6.QtWidgets import QMessageBox
-        QMessageBox.information(
-            self,
-            "範囲選択",
-            "範囲選択機能は Stage 3 で実装されます"
-        )
+        from utils.scale_qt import detect_scale_qt
+
+        try:
+            logical_rect = select_range(self)
+            scale = detect_scale_qt(self)
+
+            # Store in rect_store
+            self.rect_store.set_logical(logical_rect, scale)
+
+            # Update label
+            x, y, w, h = logical_rect
+            self.range_label.setText(f"現在の範囲: {w}x{h} @ ({x}, {y})")
+            self.range_label.setStyleSheet("color: #4a9eff;")
+
+        except RuntimeError as e:
+            # Cancelled
+            QMessageBox.information(self, "範囲選択", str(e))
 
 
 def main():
