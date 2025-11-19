@@ -370,12 +370,9 @@ class ControlPanel(QWidget):
                 self.poll_timer.stop()
 
     def on_show_log(self) -> None:
-        """Show log viewer (placeholder for now)."""
-        QMessageBox.information(
-            self,
-            "ログ",
-            "ログビューア機能は Stage 4 で実装されます"
-        )
+        """Show log viewer."""
+        from utils.status_qt import show_log_viewer
+        show_log_viewer(self, self.project_dir)
 
     def _ensure_ready(self) -> bool:
         """Check if range is set (guards implementation placeholder)."""

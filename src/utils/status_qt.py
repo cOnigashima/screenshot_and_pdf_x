@@ -1,12 +1,17 @@
-"""Qt status/notification helpers: toast UI and ETA formatting."""
+"""Qt status/notification helpers: toast UI, ETA formatting, and log viewer."""
 
 from __future__ import annotations
 
 import time
 from typing import Optional
+from pathlib import Path
 
-from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QFrame
+from PySide6.QtWidgets import (
+    QWidget, QLabel, QVBoxLayout, QFrame, QDialog, QHBoxLayout,
+    QLineEdit, QCheckBox, QComboBox, QPushButton, QTextEdit, QMessageBox
+)
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QTextCharFormat, QColor, QTextCursor
 
 
 def toast(parent: QWidget, message: str, duration_ms: int = 2000, level: str = "info", max_width: int = 320) -> None:
@@ -82,3 +87,156 @@ def build_status(prefix: str, done: int, total: int, start_ts: Optional[float]) 
         return base
     eta_disp = max(0.1, round(eta, 1))
     return f"{base} ETA ~{eta_disp}s"
+
+
+def show_log_viewer(parent: QWidget | None, project_dir: Path) -> None:
+    """Show log viewer dialog with filters and auto-follow.
+
+    Args:
+        parent: Parent widget
+        project_dir: Project directory containing logs/app.log
+    """
+    log_file = project_dir / "logs" / "app.log"
+
+    if not log_file.exists():
+        QMessageBox.information(parent, "ログ", "ログがまだありません")
+        return
+
+    # Create dialog
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("Log Viewer")
+    dialog.resize(900, 600)
+
+    layout = QVBoxLayout(dialog)
+
+    # Control row 1: Search filter
+    control_row1 = QHBoxLayout()
+
+    control_row1.addWidget(QLabel("検索"))
+
+    filter_edit = QLineEdit()
+    filter_edit.setPlaceholderText("Filter text...")
+    control_row1.addWidget(filter_edit)
+
+    regex_check = QCheckBox("Regex")
+    control_row1.addWidget(regex_check)
+
+    control_row1.addWidget(QLabel("Level"))
+
+    level_combo = QComboBox()
+    level_combo.addItems(["ALL", "INFO", "WARNING", "ERROR"])
+    control_row1.addWidget(level_combo)
+
+    apply_button = QPushButton("適用")
+    control_row1.addWidget(apply_button)
+
+    auto_follow_check = QCheckBox("自動追従")
+    control_row1.addWidget(auto_follow_check)
+
+    control_row1.addStretch()
+
+    layout.addLayout(control_row1)
+
+    # Text display
+    text_edit = QTextEdit()
+    text_edit.setReadOnly(True)
+    text_edit.setFontFamily("Courier")
+    layout.addWidget(text_edit)
+
+    # Button row
+    button_row = QHBoxLayout()
+
+    refresh_button = QPushButton("更新")
+    button_row.addWidget(refresh_button)
+
+    button_row.addStretch()
+
+    close_button = QPushButton("閉じる")
+    close_button.clicked.connect(dialog.accept)
+    button_row.addWidget(close_button)
+
+    layout.addLayout(button_row)
+
+    # Load log function
+    def load_log() -> None:
+        try:
+            # Read last 12000 characters
+            content = log_file.read_text()[-12000:]
+        except Exception as exc:
+            content = f"Failed to read log: {exc}"
+
+        # Apply filter
+        from utils.status import filter_and_color_log
+
+        levels = None if level_combo.currentText() == "ALL" else [level_combo.currentText()]
+        content_filtered, tags = filter_and_color_log(
+            content,
+            filter_edit.text(),
+            levels=levels,
+            use_regex=regex_check.isChecked()
+        )
+
+        # Display text
+        text_edit.clear()
+        text_edit.setPlainText(content_filtered)
+
+        # Apply color formatting
+        cursor = text_edit.textCursor()
+        error_format = QTextCharFormat()
+        error_format.setForeground(QColor("red"))
+
+        warning_format = QTextCharFormat()
+        warning_format.setForeground(QColor("orange"))
+
+        info_format = QTextCharFormat()
+        info_format.setForeground(QColor("black"))
+
+        filt_format = QTextCharFormat()
+        filt_format.setBackground(QColor("#fff6b3"))
+
+        # Apply tags
+        for line_no, tag in tags:
+            # Move cursor to line
+            cursor.movePosition(QTextCursor.Start)
+            for _ in range(line_no - 1):
+                cursor.movePosition(QTextCursor.Down)
+
+            # Select line
+            cursor.movePosition(QTextCursor.StartOfLine)
+            cursor.movePosition(QTextCursor.EndOfLine, QTextCursor.KeepAnchor)
+
+            # Apply format
+            if tag == "ERROR":
+                cursor.mergeCharFormat(error_format)
+            elif tag == "WARNING":
+                cursor.mergeCharFormat(warning_format)
+            elif tag == "INFO":
+                cursor.mergeCharFormat(info_format)
+            elif tag == "FILT":
+                cursor.mergeCharFormat(filt_format)
+
+        # Scroll to bottom
+        text_edit.moveCursor(QTextCursor.End)
+
+    # Auto-follow timer
+    auto_follow_timer = QTimer(dialog)
+    auto_follow_timer.setInterval(1000)  # 1 second
+
+    def on_auto_follow_changed():
+        if auto_follow_check.isChecked():
+            auto_follow_timer.start()
+        else:
+            auto_follow_timer.stop()
+
+    auto_follow_timer.timeout.connect(load_log)
+    auto_follow_check.stateChanged.connect(on_auto_follow_changed)
+
+    # Connect buttons
+    apply_button.clicked.connect(load_log)
+    refresh_button.clicked.connect(load_log)
+
+    # Initial load
+    load_log()
+
+    # Show dialog
+    dialog.exec()
