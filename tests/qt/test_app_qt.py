@@ -9,7 +9,7 @@ src_path = Path(__file__).parent.parent.parent / "src"
 if str(src_path) not in sys.path:
     sys.path.insert(0, str(src_path))
 
-from app_qt import MainWindow
+from app import MainWindow
 
 
 def test_qapplication_creation(qapp):

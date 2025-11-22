@@ -35,12 +35,35 @@ def run_capture(
     retry_count: int = 0,
     guards: Optional["CaptureGuards"] = None,
     on_retry_decision: Optional[Callable[[int, str], bool]] = None,
+    initial_focus_click: Optional[Callable[[], None]] = None,
 ) -> None:
     """Capture loop with optional subprocess timeout and retry."""
     on_progress = on_progress or Queue()
     stop_flag = stop_flag or StopFlag()
 
     log(project_dir, "info", "Capture run started", f"count={count}, wait={wait_seconds}")
+
+    # Initial wait before first capture (for user preparation)
+    if wait_seconds > 0:
+        log(project_dir, "debug", "Initial wait", f"seconds={wait_seconds}")
+        remaining = max(0.0, wait_seconds)
+        slice_len = min(0.05, remaining) if remaining > 0 else 0.0
+        while remaining > 0:
+            if stop_flag.wait(slice_len):
+                log(project_dir, "info", "Stopped during initial wait", "")
+                on_progress.put(("done",))
+                return
+            remaining -= slice_len
+
+    # Initial focus click to activate the target window
+    if initial_focus_click:
+        log(project_dir, "debug", "Initial focus click", "Activating target window")
+        try:
+            initial_focus_click()
+            time.sleep(0.3)  # Wait for focus to be restored
+        except Exception as exc:  # noqa: BLE001
+            log(project_dir, "warning", "Initial focus click failed", str(exc))
+
     for idx in range(1, count + 1):
         if stop_flag.is_set():
             log(project_dir, "info", "Stopped by user", f"seq={idx}")

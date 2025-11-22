@@ -16,10 +16,13 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QLabel,
     QPushButton, QGroupBox, QHBoxLayout
 )
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QPoint
 from pathlib import Path
 
 from gui.control_panel_qt import ControlPanel
 from capture.rect_store import RectStore
+from utils.scale import ScaleInfo
 
 
 class MainWindow(QMainWindow):
@@ -88,14 +91,18 @@ class MainWindow(QMainWindow):
         """Range selection."""
         from gui.range_selector_qt import select_range
         from PySide6.QtWidgets import QMessageBox
-        from utils.scale_qt import detect_scale_qt
-
         try:
             logical_rect = select_range(self)
-            scale = detect_scale_qt(self)
+            scale, screen_logical_geo, screen_native_geo, screen_name = self._resolve_screen_info(logical_rect)
 
             # Store in rect_store
-            self.rect_store.set_logical(logical_rect, scale)
+            self.rect_store.set_logical(
+                logical_rect,
+                scale,
+                screen_logical_geometry=screen_logical_geo,
+                screen_native_geometry=screen_native_geo,
+                screen_name=screen_name,
+            )
 
             # Update label
             x, y, w, h = logical_rect
@@ -110,6 +117,32 @@ class MainWindow(QMainWindow):
         """Show help dialog."""
         from gui.help_qt import show_help
         show_help(self)
+
+    def _resolve_screen_info(self, rect: tuple[int, int, int, int]):
+        center = QPoint(int(rect[0] + rect[2] / 2), int(rect[1] + rect[3] / 2))
+        screen = QGuiApplication.screenAt(center)
+        if screen is None and self.windowHandle() is not None:
+            screen = self.windowHandle().screen()
+        if screen is None:
+            screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            raise RuntimeError("スクリーン情報を取得できませんでした")
+
+        ratio = screen.devicePixelRatio() or 1.0
+        if ratio <= 0:
+            ratio = 1.0
+        scale = ScaleInfo(logical_to_physical=ratio, physical_to_logical=1.0 / ratio)
+
+        logical_geo = screen.geometry()
+        native_geo = screen.nativeGeometry()
+        logical_tuple = (
+            logical_geo.x(), logical_geo.y(), logical_geo.width(), logical_geo.height()
+        )
+        native_tuple = (
+            native_geo.x(), native_geo.y(), native_geo.width(), native_geo.height()
+        )
+
+        return scale, logical_tuple, native_tuple, screen.name()
 
 
 def main():

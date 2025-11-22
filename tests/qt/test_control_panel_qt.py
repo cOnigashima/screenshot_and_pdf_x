@@ -6,7 +6,7 @@ src_path = Path(__file__).parent.parent.parent / "src"
 if str(src_path) not in sys.path:
     sys.path.insert(0, str(src_path))
 
-from gui.control_panel_qt import ControlPanel
+from gui.control_panel import ControlPanel
 from capture.rect_store import RectStore
 from storage.settings import Settings
 

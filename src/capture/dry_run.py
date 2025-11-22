@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Tuple
+from datetime import datetime
 
 from utils.logging import log_event
 from utils.permissions import all_required_permissions
@@ -19,11 +20,20 @@ def _is_black(img) -> bool:
 def run_dry_run(
     project_dir: Path,
     rect: Rect,
-    output_name: str = "page_0001.png",
+    output_name: str = "dry_run.png",
     log=log_event,
 ) -> Tuple[bool, Path, bool]:
     perm = all_required_permissions()
-    out_path = project_dir / output_name
+
+    # Generate timestamped filename
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if "." in output_name:
+        name_part, ext_part = output_name.rsplit(".", 1)
+        timestamped_name = f"{timestamp}_{name_part}.{ext_part}"
+    else:
+        timestamped_name = f"{timestamp}_{output_name}"
+
+    out_path = project_dir / timestamped_name
     if not perm.granted:
         log(project_dir, "error", "Permission check failed", perm.message)
         return False, out_path, False

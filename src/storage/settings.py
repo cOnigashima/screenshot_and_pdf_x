@@ -12,11 +12,11 @@ from typing import Optional
 class Settings:
     capture_count: int = 10
     wait_seconds: float = 2.0
-    page_mode: str = "key"  # "key" or "click"
+    page_mode: str = "click"  # "key" or "click"
     page_key: str = "right"
     click_x: int = 0
     click_y: int = 0
-    focus_restore: bool = False
+    focus_restore: bool = False  # Not recommended (may click buttons/links in center)
     retry_count: int = 0
     use_subprocess: bool = True
     capture_timeout: float = 2.0

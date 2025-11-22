@@ -46,3 +46,24 @@ def test_rect_store_converts_and_raises_on_missing() -> None:
     empty = RectStore()
     with pytest.raises(ValueError):
         empty.get_logical()
+
+
+def test_rect_store_uses_screen_native_geometry() -> None:
+    scale = ScaleInfo(logical_to_physical=1.0, physical_to_logical=1.0)
+    rs = RectStore()
+
+    rect = (1500, 50, 200, 100)
+    screen_logical = (1440, 0, 1920, 1080)
+    screen_native = (2880, 0, 1920, 1080)
+
+    rs.set_logical(
+        rect,
+        scale,
+        screen_logical_geometry=screen_logical,
+        screen_native_geometry=screen_native,
+        screen_name="External",
+    )
+
+    # Expect offsets calculated relative to the selected screen's native geometry
+    phys = rs.get_physical()
+    assert phys == (2880 + (1500 - 1440), 0 + 50, 200, 100)

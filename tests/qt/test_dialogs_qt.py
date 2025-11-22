@@ -7,16 +7,16 @@ if str(src_path) not in sys.path:
     sys.path.insert(0, str(src_path))
 
 from unittest.mock import MagicMock, patch
-from gui.export_dialog_qt import ask_export_options
-from gui.guards_qt import ensure_ready
-from gui.help_qt import show_help
+from gui.export_dialog import ask_export_options
+from gui.guards import ensure_ready
+from gui.help import show_help
 
 
 def test_export_dialog_cancel(qtbot, monkeypatch):
     """Test that export dialog returns None when cancelled."""
     # Mock QFileDialog to return empty string (cancelled)
     monkeypatch.setattr(
-        "gui.export_dialog_qt.QFileDialog.getSaveFileName",
+        "gui.export_dialog.QFileDialog.getSaveFileName",
         lambda *args, **kwargs: ("", "")
     )
 
@@ -30,7 +30,7 @@ def test_export_dialog_with_jpeg(qtbot, monkeypatch, tmp_path):
 
     # Mock QFileDialog
     monkeypatch.setattr(
-        "gui.export_dialog_qt.QFileDialog.getSaveFileName",
+        "gui.export_dialog.QFileDialog.getSaveFileName",
         lambda *args, **kwargs: (str(pdf_path), "")
     )
 
@@ -41,7 +41,7 @@ def test_export_dialog_with_jpeg(qtbot, monkeypatch, tmp_path):
         # Simulate dialog accepted
         self.exec = lambda: QDialog.Accepted
 
-    with patch("gui.export_dialog_qt.QDialog.__init__", mock_init):
+    with patch("gui.export_dialog.QDialog.__init__", mock_init):
         # This test is simplified - full dialog testing requires more complex mocking
         # For now, we just verify the function can be called
         pass
@@ -54,13 +54,13 @@ def test_guards_ready_no_range(qtbot, monkeypatch):
     mock_perm.granted = True
 
     monkeypatch.setattr(
-        "gui.guards_qt.all_required_permissions",
+        "gui.guards.all_required_permissions",
         lambda: mock_perm
     )
 
     # Mock QMessageBox to avoid actual dialog
     monkeypatch.setattr(
-        "gui.guards_qt.QMessageBox.warning",
+        "gui.guards.QMessageBox.warning",
         lambda *args, **kwargs: None
     )
 
@@ -76,7 +76,7 @@ def test_guards_ready_all_ok(qtbot, monkeypatch):
     mock_perm.granted = True
 
     monkeypatch.setattr(
-        "gui.guards_qt.all_required_permissions",
+        "gui.guards.all_required_permissions",
         lambda: mock_perm
     )
 
@@ -95,19 +95,19 @@ def test_guards_permission_denied(qtbot, monkeypatch):
     mock_perm.next_action = "Open System Settings?"
 
     monkeypatch.setattr(
-        "gui.guards_qt.all_required_permissions",
+        "gui.guards.all_required_permissions",
         lambda: mock_perm
     )
 
     # Mock summarize_permissions
     monkeypatch.setattr(
-        "gui.guards_qt.summarize_permissions",
+        "gui.guards.summarize_permissions",
         lambda: "Screen Recording: ✗"
     )
 
     # Mock QMessageBox to return No
     monkeypatch.setattr(
-        "gui.guards_qt.QMessageBox.question",
+        "gui.guards.QMessageBox.question",
         lambda *args, **kwargs: 65536  # QMessageBox.No
     )
 
@@ -119,7 +119,7 @@ def test_help_dialog_display(qtbot, monkeypatch):
     """Test that help dialog can be created (smoke test)."""
     # Mock QDialog.exec to avoid blocking
     monkeypatch.setattr(
-        "gui.help_qt.QDialog.exec",
+        "gui.help.QDialog.exec",
         lambda self: None
     )
 
@@ -129,7 +129,7 @@ def test_help_dialog_display(qtbot, monkeypatch):
 
 def test_help_dialog_content(qtbot, monkeypatch):
     """Test that help dialog contains expected content."""
-    from gui.help_qt import HELP_TEXT
+    from gui.help import HELP_TEXT
 
     # Verify HELP_TEXT has expected sections
     assert "クイックスタート" in HELP_TEXT

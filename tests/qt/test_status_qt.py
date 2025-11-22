@@ -7,7 +7,7 @@ if str(src_path) not in sys.path:
     sys.path.insert(0, str(src_path))
 
 from unittest.mock import patch
-from utils.status_qt import toast, show_log_viewer, format_eta, build_status
+from utils.status import toast, show_log_viewer, format_eta, build_status
 
 
 def test_toast_creation(qtbot, monkeypatch):
@@ -19,7 +19,7 @@ def test_toast_creation(qtbot, monkeypatch):
 
     # Mock QTimer.singleShot to prevent auto-close during test
     monkeypatch.setattr(
-        "utils.status_qt.QTimer.singleShot",
+        "utils.status.QTimer.singleShot",
         lambda ms, callback: None
     )
 
@@ -36,7 +36,7 @@ def test_toast_levels(qtbot, monkeypatch):
 
     # Mock QTimer
     monkeypatch.setattr(
-        "utils.status_qt.QTimer.singleShot",
+        "utils.status.QTimer.singleShot",
         lambda ms, callback: None
     )
 
@@ -82,7 +82,7 @@ def test_log_viewer_no_log(qtbot, monkeypatch, tmp_path):
         mock_info_called.append(True)
 
     monkeypatch.setattr(
-        "utils.status_qt.QMessageBox.information",
+        "utils.status.QMessageBox.information",
         mock_info
     )
 
@@ -103,7 +103,7 @@ def test_log_viewer_display(qtbot, monkeypatch, tmp_path):
 
     # Mock QDialog.exec to avoid blocking
     monkeypatch.setattr(
-        "utils.status_qt.QDialog.exec",
+        "utils.status.QDialog.exec",
         lambda self: None
     )
 
@@ -133,7 +133,7 @@ def test_log_viewer_filter(qtbot, monkeypatch, tmp_path):
         return None
 
     monkeypatch.setattr(
-        "utils.status_qt.QDialog.exec",
+        "utils.status.QDialog.exec",
         mock_exec
     )
 

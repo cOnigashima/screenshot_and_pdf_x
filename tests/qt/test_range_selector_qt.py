@@ -6,8 +6,9 @@ src_path = Path(__file__).parent.parent.parent / "src"
 if str(src_path) not in sys.path:
     sys.path.insert(0, str(src_path))
 
-from PySide6.QtCore import Qt, QPoint
-from gui.range_selector_qt import RangeSelector, select_range
+from PySide6.QtCore import Qt, QPoint, QRect, QPointF
+from PySide6.QtWidgets import QApplication
+from gui.range_selector import RangeSelector, select_range
 from utils.scale_qt import detect_scale_qt
 from utils.scale import ScaleInfo
 
@@ -18,9 +19,12 @@ def test_range_selector_creation(qtbot):
     qtbot.addWidget(selector)
 
     assert selector is not None
-    assert selector.isFullScreen()
-    # Check opacity with tolerance for floating point precision
-    assert abs(selector.windowOpacity() - 0.35) < 0.01
+    assert not selector.isFullScreen()
+    expected_geom = QApplication.instance().primaryScreen().virtualGeometry()
+    assert selector.geometry() == expected_geom
+    # Translucency is handled via painting, so window opacity stays 1.0
+    assert abs(selector.windowOpacity() - 1.0) < 0.01
+    assert selector.testAttribute(Qt.WA_TranslucentBackground)
 
 
 def test_fullscreen_display(qtbot):
@@ -28,8 +32,8 @@ def test_fullscreen_display(qtbot):
     selector = RangeSelector()
     qtbot.addWidget(selector)
 
-    # Fullscreen flag should be set
-    assert selector.isFullScreen()
+    # Fullscreen flag should NOT be set (macOS shouldn't create a new Space)
+    assert not selector.isFullScreen()
     # Window flags should include frameless and stay on top
     flags = selector.windowFlags()
     assert flags & Qt.FramelessWindowHint
@@ -43,7 +47,7 @@ def test_escape_cancel(qtbot):
 
     # Initially not cancelled
     assert not selector.cancelled
-    assert selector.result_rect is None
+    assert selector.result_rect_global is None
 
     # Press Escape
     qtbot.keyPress(selector, Qt.Key_Escape)
@@ -69,6 +73,8 @@ def test_coordinate_system(qtbot):
     press_event = QMouseEvent(
         QEvent.MouseButtonPress,
         start,
+        QPointF(start),
+        QPointF(start),
         Qt.LeftButton,
         Qt.LeftButton,
         Qt.NoModifier
@@ -79,6 +85,8 @@ def test_coordinate_system(qtbot):
     move_event = QMouseEvent(
         QEvent.MouseMove,
         end,
+        QPointF(end),
+        QPointF(end),
         Qt.LeftButton,
         Qt.LeftButton,
         Qt.NoModifier
@@ -89,6 +97,8 @@ def test_coordinate_system(qtbot):
     release_event = QMouseEvent(
         QEvent.MouseButtonRelease,
         end,
+        QPointF(end),
+        QPointF(end),
         Qt.LeftButton,
         Qt.LeftButton,
         Qt.NoModifier
@@ -140,6 +150,8 @@ def test_drag_rectangle_drawing(qtbot):
     press_event = QMouseEvent(
         QEvent.MouseButtonPress,
         start,
+        QPointF(start),
+        QPointF(start),
         Qt.LeftButton,
         Qt.LeftButton,
         Qt.NoModifier
@@ -155,6 +167,8 @@ def test_drag_rectangle_drawing(qtbot):
     move_event = QMouseEvent(
         QEvent.MouseMove,
         end,
+        QPointF(end),
+        QPointF(end),
         Qt.LeftButton,
         Qt.LeftButton,
         Qt.NoModifier
@@ -163,3 +177,63 @@ def test_drag_rectangle_drawing(qtbot):
 
     # Should update current position
     assert selector.current_pos == end
+
+
+def test_global_coordinates_include_offset(qtbot):
+    """Selection should return global coordinates even if overlay is offset."""
+    geometry = QRect(200, 300, 800, 600)
+    selector = RangeSelector(virtual_geometry=geometry)
+    selector.setAttribute(Qt.WA_DeleteOnClose, False)
+    qtbot.addWidget(selector)
+
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtCore import QEvent
+
+    start_local = QPoint(10, 20)
+    end_local = QPoint(110, 220)
+    start_global = QPointF(geometry.x() + start_local.x(), geometry.y() + start_local.y())
+    end_global = QPointF(geometry.x() + end_local.x(), geometry.y() + end_local.y())
+
+    press_event = QMouseEvent(
+        QEvent.MouseButtonPress,
+        start_local,
+        QPointF(start_local),
+        start_global,
+        Qt.LeftButton,
+        Qt.LeftButton,
+        Qt.NoModifier
+    )
+    selector.mousePressEvent(press_event)
+
+    move_event = QMouseEvent(
+        QEvent.MouseMove,
+        end_local,
+        QPointF(end_local),
+        end_global,
+        Qt.LeftButton,
+        Qt.LeftButton,
+        Qt.NoModifier
+    )
+    selector.mouseMoveEvent(move_event)
+
+    release_event = QMouseEvent(
+        QEvent.MouseButtonRelease,
+        end_local,
+        QPointF(end_local),
+        end_global,
+        Qt.LeftButton,
+        Qt.LeftButton,
+        Qt.NoModifier
+    )
+    selector.mouseReleaseEvent(release_event)
+
+    result = selector.get_result()
+    assert result is not None
+    x, y, w, h = result
+
+    assert x == geometry.x() + start_local.x()
+    assert y == geometry.y() + start_local.y()
+    expected_w = end_local.x() - start_local.x()
+    expected_h = end_local.y() - start_local.y()
+    assert expected_w <= w <= expected_w + 1
+    assert expected_h <= h <= expected_h + 1
